@@ -17,7 +17,7 @@ import ImagenReceta from '../components/ImagenReceta';
 import { obtenerPortada } from '../lib/portada'; // FIX 1: import nuevo
 import { EntradaSuave } from '../components/RecipeCard';
 import { toque, seleccion, exito } from '../lib/vibracion';
-import { PORCIONES_BASE, limitar, textoIngrediente } from '../lib/cantidades';
+import { PORCIONES_BASE, MIN_PERSONAS, MAX_PERSONAS, limitar, textoIngrediente } from '../lib/cantidades';
 import { api, despertarServidor } from '../lib/api';
 import { useBarraSobreTeclado } from '../lib/teclado';
 import { colors, fonts } from '../constants/theme';
@@ -35,6 +35,14 @@ import {
 
 const URL_BASE_CHAT = 'https://cookly-chatbot-jf3m.onrender.com';
 const URL_CHAT = `${URL_BASE_CHAT}/chat`;
+
+type FotoSesion = {
+  mensajes: Mensaje[];
+  chips: Chip[];
+  ctx: any;
+  idSeq: number;
+};
+let sesionViva: FotoSesion | null = null;
 
 /** El servidor del chatbot se duerme si nadie lo usa; al abrir la pantalla lo despertamos para que el primer mensaje no espere. */
 let chatDespierto = 0;
@@ -83,6 +91,42 @@ type Accion = {
 type CambioReceta = { sacado: string; puesto?: string };
 
 type Chip = { texto: string; color: string; mensaje?: string; irA?: string };
+
+type CtxChef = {
+  ingredientes: string[];
+  excluidos: string[];
+  resultados: Recomendacion[];
+  mostradas: Set<number>;
+  receta: null | { id: number; nombre: string; detalle: IngredienteReceta[]; minutos: number | null; pasos: number };
+  personas: number;
+  pendiente: null | TemaPendiente;
+  cambios: CambioReceta[];
+  detalleOriginal: IngredienteReceta[];
+  etiquetas: string[];
+  idsPorClave: Record<string, number>;
+  ultimaPregunta: null | string;
+  propuestaDebil: null | { r: Recomendacion; det: any; usados: string[] };
+  avisoSoloChat: boolean;
+};
+
+function ctxVacio(): CtxChef {
+  return {
+    ingredientes: [],
+    excluidos: [],
+    resultados: [],
+    mostradas: new Set<number>(),
+    receta: null,
+    personas: PORCIONES_BASE,
+    pendiente: null,
+    cambios: [],
+    detalleOriginal: [],
+    etiquetas: [],
+    idsPorClave: {},
+    ultimaPregunta: null,
+    propuestaDebil: null,
+    avisoSoloChat: false,
+  };
+}
 
 /** ¿La receta usa este ingrediente que dijo el usuario? ("carne" también cuenta para "carne de res"). */
 function recetaUsa(detalle: IngredienteReceta[], ing: string): boolean {
@@ -155,7 +199,18 @@ const RE_HABLA_CAMBIO = /\b(cambiar|cambi(o|ar)|sustitu|reemplaz|por cu[aá]l|co
 const RE_TEMA_NUEVO = /\b(postre|torta|flan|algo r[aá]pido|qu[eé] cocino|men[uú]|desayuno|almuerzo|cena)\b/i;
 const MAX_CHIP = 24;
 
-async function preguntarAlServidor(historial: Mensaje[], contexto: any): Promise<Accion | null> {
+type ErrorChat = 'sin_internet' | 'servidor_lento';
+
+function esAccionChat(a: Accion | ErrorChat | null): a is Accion {
+  return !!a && typeof a === 'object';
+}
+
+function esFalloRed(e: unknown): boolean {
+  const m = String((e as { message?: string })?.message ?? e ?? '');
+  return /network|internet|failed to connect|offline|network request failed/i.test(m);
+}
+
+async function unIntentoChat(historial: Mensaje[], contexto: any): Promise<Accion | ErrorChat> {
   const corte = new AbortController();
   const reloj = setTimeout(() => corte.abort(), 15000);
   try {
@@ -164,12 +219,12 @@ async function preguntarAlServidor(historial: Mensaje[], contexto: any): Promise
       signal: corte.signal,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        mensajes: historial.slice(-10).map((m) => ({ esUsuario: m.esUsuario, texto: String(m.resumen ?? m.texto ?? '').slice(0, 400) })),
+        mensajes: historial.slice(-8).map((m) => ({ esUsuario: m.esUsuario, texto: String(m.resumen ?? m.texto ?? '').slice(0, 400) })),
         contexto,
       }),
     });
     const d = await r.json();
-    if (typeof d?.texto !== 'string' && !d?.accion) return null;
+    if (typeof d?.texto !== 'string' && !d?.accion) return 'servidor_lento';
     return {
       texto: d.texto ?? '',
       accion: d.accion ?? 'ninguna',
@@ -180,68 +235,86 @@ async function preguntarAlServidor(historial: Mensaje[], contexto: any): Promise
     };
   } catch (e) {
     console.log('ERROR AL LLAMAR AL CHATBOT:', e);
-    return null;
+    if ((e as { name?: string })?.name === 'AbortError') return 'servidor_lento';
+    if (esFalloRed(e)) return 'sin_internet';
+    return 'servidor_lento';
   } finally {
     clearTimeout(reloj);
+  }
+}
+
+async function preguntarAlServidor(
+  historial: Mensaje[],
+  contexto: any,
+  onEspera?: (t: string | null) => void,
+): Promise<Accion | ErrorChat | null> {
+  const t4 = setTimeout(() => onEspera?.('Despertando al chef…'), 4000);
+  try {
+    let r = await unIntentoChat(historial, contexto);
+    if (r === 'servidor_lento') {
+      onEspera?.('El chef tarda un poco…');
+      r = await unIntentoChat(historial, contexto);
+    }
+    return r;
+  } finally {
+    clearTimeout(t4);
+    onEspera?.(null);
   }
 }
 
 export default function ChatbotScreen() {
   const insets = useSafeAreaInsets();
   const { ref: barraRef, margen: margenBarra, abierto: tecladoAbierto } = useBarraSobreTeclado();
-  const [mensajes, setMensajes] = useState<Mensaje[]>([{ id: '0', esUsuario: false, texto: SALUDO }]);
+  const [mensajes, setMensajes] = useState<Mensaje[]>(() => sesionViva?.mensajes ?? [{ id: '0', esUsuario: false, texto: SALUDO }]);
   const [texto, setTexto] = useState('');
   const [cargando, setCargando] = useState(false);
   const [escuchando, setEscuchando] = useState(false);
   const [modoVoz, setModoVoz] = useState(false);
   const [hablando, setHablando] = useState(false);
-  const [chips, setChips] = useState<Chip[]>([]);
+  const [chips, setChips] = useState<Chip[]>(() => sesionViva?.chips ?? []);
+  const [esperaChef, setEsperaChef] = useState<string | null>(null);
 
   const lista = useRef<FlatList<Mensaje>>(null);
   const textoReconocidoRef = useRef('');
   const modoVozRef = useRef(false);
   const cargandoRef = useRef(false);
   const enviarRef = useRef<(contenido: string, esPorVoz?: boolean) => void>(() => undefined);
+  const idRef = useRef(sesionViva?.idSeq ?? 1);
+  const bajarT = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mensajesRef = useRef<Mensaje[]>(mensajes);
   mensajesRef.current = mensajes;
   cargandoRef.current = cargando;
 
   // Lo que el chef recuerda de la conversación.
-  const ctx = useRef({
-    ingredientes: [] as string[],
-    /** Lo que el usuario dijo que NO tiene: ninguna receta propuesta puede llevarlo. */
-    excluidos: [] as string[],
-    resultados: [] as Recomendacion[],
-    mostradas: new Set<number>(),
-    receta: null as null | { id: number; nombre: string; detalle: IngredienteReceta[]; minutos: number | null; pasos: number },
-    personas: PORCIONES_BASE,
-    /** Tema a medio resolver: eligiendo qué cambiar o con qué sustituirlo. */
-    pendiente: null as null | TemaPendiente,
-    /** Cambios hechos a la receta en esta conversación (para la lista y para deshacer). */
-    cambios: [] as CambioReceta[],
-    detalleOriginal: [] as IngredienteReceta[],
-    etiquetas: [] as string[],
-    idsPorClave: {} as Record<string, number>,
-    ultimaPregunta: null as string | null,
-    propuestaDebil: null as null | { r: Recomendacion; det: any; usados: string[] },
-    avisoSoloChat: false,
-  }).current;
-
-  useEffect(() => {
-    if (tecladoAbierto) setTimeout(() => lista.current?.scrollToEnd({ animated: true }), 250);
-  }, [tecladoAbierto]);
+  const ctx = useRef<CtxChef>((() => {
+    const s = sesionViva?.ctx;
+    if (!s) return ctxVacio();
+    return {
+      ...ctxVacio(),
+      ...s,
+      mostradas: new Set<number>(Array.isArray(s.mostradas) ? s.mostradas : []),
+      ingredientes: Array.isArray(s.ingredientes) ? s.ingredientes : [],
+      excluidos: Array.isArray(s.excluidos) ? s.excluidos : [],
+    };
+  })()).current;
 
   const bajar = useCallback(() => {
-    setTimeout(() => lista.current?.scrollToEnd({ animated: true }), 80);
+    if (bajarT.current) clearTimeout(bajarT.current);
+    bajarT.current = setTimeout(() => lista.current?.scrollToEnd({ animated: true }), 80);
   }, []);
 
-  const agregar = useCallback(
-    (m: Omit<Mensaje, 'id'>) => {
-      setMensajes((prev) => [...prev, { ...m, id: `${Date.now()}-${prev.length}` }]);
-      bajar();
-    },
-    [bajar]
-  );
+  useEffect(() => () => {
+    if (bajarT.current) clearTimeout(bajarT.current);
+  }, []);
+
+  useEffect(() => {
+    if (tecladoAbierto) bajar();
+  }, [tecladoAbierto, bajar]);
+
+  const agregar = useCallback((m: Omit<Mensaje, 'id'>) => {
+    idRef.current += 1;
+    setMensajes((prev) => [...prev, { ...m, id: String(idRef.current) }]);
+  }, []);
 
   // ---- Voz (igual que antes) ----
   useSpeechRecognitionEvent('start', () => setEscuchando(true));
@@ -518,10 +591,17 @@ export default function ChatbotScreen() {
         decir('Primero dime qué tienes y te propongo una receta; luego la ajusto para las personas que quieras.', {}, porVoz);
         return;
       }
+      const pedido = Math.round(n);
       const personas = limitar(n);
       ctx.pendiente = null;
       ctx.personas = personas;
-      decir(`Claro, ajusto las cantidades para ${personas} ${personas === 1 ? 'persona' : 'personas'}.`, {}, porVoz);
+      const avisoLimite =
+        Number.isFinite(pedido) && pedido > MAX_PERSONAS
+          ? ` El máximo es ${MAX_PERSONAS}, ajusté a ${personas}.`
+          : Number.isFinite(pedido) && pedido < MIN_PERSONAS
+            ? ` El mínimo es ${MIN_PERSONAS}, ajusté a ${personas}.`
+            : '';
+      decir(`Claro, ajusto las cantidades para ${personas} ${personas === 1 ? 'persona' : 'personas'}.${avisoLimite}`, {}, porVoz);
       mostrarTarjetaIngredientes(`Cantidades para ${personas} personas.`);
       setChips(ctx.cambios.length ? chipsTrasCambio() : chipsDeReceta());
     },
@@ -739,8 +819,8 @@ export default function ChatbotScreen() {
     let sugerencias = filtrarSugerencias(sugerirSustitutos(ingrediente, ctx.receta?.detalle, ctx.excluidos, { nombre: ctx.receta?.nombre, etiquetas: ctx.etiquetas }));
     if (sugerencias.length === 0 && usarServidor) {
       const historial = [...mensajesRef.current, { id: 'u', esUsuario: true, texto: `¿Por cuál sustituyo ${ingrediente}?` }];
-      const a = await preguntarAlServidor(historial, contextoParaServidor());
-      if (a && (a.accion === 'sugerir_sustituto' || a.ingredientes.length || a.sugerencias.length)) {
+      const a = await preguntarAlServidor(historial, contextoParaServidor(), setEsperaChef);
+      if (esAccionChat(a) && (a.accion === 'sugerir_sustituto' || a.ingredientes.length || a.sugerencias.length)) {
         sugerencias = filtrarSugerencias(a.ingredientes.length ? a.ingredientes : a.sugerencias);
       }
     }
@@ -1041,9 +1121,17 @@ export default function ChatbotScreen() {
 
       // 2) El chatbot entiende el resto (ingredientes, cambios, charla).
       const historial = [...mensajesRef.current, { id: 'u', esUsuario: true, texto: limpio }];
-      const a = await preguntarAlServidor(historial, contextoParaServidor());
+      const a = await preguntarAlServidor(historial, contextoParaServidor(), setEsperaChef);
 
-      if (!a) {
+      if (!esAccionChat(a)) {
+        if (a === 'sin_internet') {
+          decir('Parece que no hay internet. Revisa tu conexión e inténtalo de nuevo.', {}, esPorVoz);
+          return;
+        }
+        if (a === 'servidor_lento') {
+          decir('El chef está tardando más de lo normal. Inténtalo otra vez en un momento.', {}, esPorVoz);
+          return;
+        }
         // Plan B: el flujo local de sustitución ya se resolvió arriba; aquí solo recetas o un empujón amable.
         if (ctx.receta && RE_HABLA_CAMBIO.test(limpio)) {
           const mencionado = resolverIngredienteDeReceta(limpio) ?? ctx.pendiente?.ingrediente;
@@ -1194,11 +1282,44 @@ export default function ChatbotScreen() {
     despertarChat();
     despertarServidor();
     cargarCatalogoIngredientes().catch(() => undefined);
-    setChips(chipsIniciales());
+    if (!sesionViva) setChips(chipsIniciales());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const estado = escuchando ? 'Escuchando...' : hablando ? 'Hablando...' : cargando ? 'Pensando...' : modoVoz ? 'Modo voz activo' : 'En línea';
+  useEffect(() => {
+    sesionViva = {
+      mensajes,
+      chips,
+      idSeq: idRef.current,
+      ctx: { ...ctx, mostradas: Array.from(ctx.mostradas) },
+    };
+  }, [mensajes, chips, ctx]);
+
+  function nuevaConversacion() {
+    toque();
+    sesionViva = null;
+    idRef.current = 1;
+    ctx.ingredientes = [];
+    ctx.excluidos = [];
+    ctx.resultados = [];
+    ctx.mostradas = new Set();
+    ctx.receta = null;
+    ctx.personas = PORCIONES_BASE;
+    ctx.pendiente = null;
+    ctx.cambios = [];
+    ctx.detalleOriginal = [];
+    ctx.etiquetas = [];
+    ctx.idsPorClave = {};
+    ctx.ultimaPregunta = null;
+    ctx.propuestaDebil = null;
+    ctx.avisoSoloChat = false;
+    setMensajes([{ id: '0', esUsuario: false, texto: SALUDO }]);
+    setChips(chipsIniciales());
+    setTexto('');
+    setEsperaChef(null);
+  }
+
+  const estado = esperaChef ?? (escuchando ? 'Escuchando...' : hablando ? 'Hablando...' : cargando ? 'Pensando...' : modoVoz ? 'Modo voz activo' : 'En línea');
 
   const verReceta = (r: TarjetaChat) => {
     toque();
@@ -1225,6 +1346,15 @@ export default function ChatbotScreen() {
             <Text style={st.estadoTexto}>{estado}</Text>
           </View>
         </View>
+        <Pressable
+          onPress={nuevaConversacion}
+          style={st.atras}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Nueva conversación"
+        >
+          <Ionicons name="add" size={22} color={colors.text} />
+        </Pressable>
       </View>
 
       <FlatList
