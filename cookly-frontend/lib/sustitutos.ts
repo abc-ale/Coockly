@@ -7,10 +7,16 @@ export type EntradaSustituto = { opciones: string[]; uso: Uso };
 
 export type ResultadoCorreccion = { texto: string; ambiguos?: [string, string] };
 
-/** Minúsculas, sin tildes y sin plural simple: "Zanahorias" = "zanahoria". */
+/** Minúsculas, sin tildes y sin plural de la última palabra: "Zanahorias" = "zanahoria", "carne de res" se queda igual. */
 export function claveIng(t: string): string {
   const x = (t ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
-  return x.length > 3 && x.endsWith('s') ? x.slice(0, -1) : x;
+  if (!x) return x;
+  const partes = x.split(/\s+/);
+  const ultima = partes[partes.length - 1];
+  if (ultima && ultima.length > 3 && ultima.endsWith('s')) {
+    partes[partes.length - 1] = ultima.slice(0, -1);
+  }
+  return partes.join(' ');
 }
 
 function sinTildes(t: string): string {
@@ -233,9 +239,14 @@ export function sugerirSustitutos(
     .slice(0, 3);
 }
 
+/** ≤ 1 en palabras cortas (hasta 5 letras); ≤ 2 si son más largas. */
+export function umbralTipeo(longitud: number): number {
+  return longitud <= 5 ? 1 : 2;
+}
+
 /**
  * Corrige un nombre mal escrito.
- * Solo altera el texto si NO está en el catálogo y hay un candidato único a distancia ≤ 2.
+ * Solo altera el texto si NO está en el catálogo y hay un candidato único dentro del umbral.
  * Palabras de menos de 4 letras no se tocan. Si hay empate, `ambiguos` trae las dos opciones.
  */
 export function resolverCorreccion(texto: string, catalogo: string[]): ResultadoCorreccion {
@@ -250,13 +261,14 @@ export function resolverCorreccion(texto: string, catalogo: string[]): Resultado
 
   if (k.length < 4) return { texto: crudo };
 
+  const max = umbralTipeo(k.length);
   const candidatos: { nombre: string; d: number }[] = [];
   const vistos = new Set<string>();
   for (const c of catalogo) {
     const ck = sinTildes(c);
     if (!ck || ck.length < 4) continue;
     const d = distancia(k, ck);
-    if (d === 0 || d > 2) continue;
+    if (d === 0 || d > max) continue;
     const marca = claveIng(c);
     if (vistos.has(marca)) continue;
     vistos.add(marca);

@@ -26,6 +26,9 @@ import {
   esAfirmacion, esMismaPregunta, esPedidoIdeas, extraerPorciones, interpretarRespuestaPendiente, nuevoTema,
   pendienteCaduco, reformular, type TemaPendiente,
 } from '../lib/chatbot/conversacion';
+import {
+  cargarCatalogoIngredientes, catalogoEnMemoria, idDeCatalogo, ingredientesDe, quitarArticulos,
+} from '../lib/chatbot/ingredientes';
 
 const URL_BASE_CHAT = 'https://cookly-chatbot-jf3m.onrender.com';
 const URL_CHAT = `${URL_BASE_CHAT}/chat`;
@@ -147,36 +150,6 @@ const RE_PORCIONES = /(?:para|x|por)\s*(\d{1,3})(?:\s*(?:personas?|porciones|com
 const RE_HABLA_CAMBIO = /\b(cambiar|cambi(o|ar)|sustitu|reemplaz|por cu[aá]l|con qu[eé] lo)\b/i;
 const RE_TEMA_NUEVO = /\b(postre|torta|flan|algo r[aá]pido|qu[eé] cocino|men[uú]|desayuno|almuerzo|cena)\b/i;
 const MAX_CHIP = 24;
-const NO_ES_ING = new Set(['ideas', 'idea', 'por', 'cual', 'quiero', 'que', 'me', 'des', 'de', 'dame', 'algo', 'sustituto', 'reemplazo', 'hola', 'si', 'sí', 'no', 'ok', 'claro', 'dale', 'ya', 'con', 'cual', 'lo', 'la', 'el']);
-
-/** Quita artículos y "sin" del inicio: "la canela", "sin canela". */
-function quitarArticulos(t: string): string {
-  return t
-    .toLowerCase()
-    .replace(/[.!?¿¡]/g, '')
-    .replace(/^(sin|la|el|los|las|un|una|unos|unas)\s+/i, '')
-    .trim();
-}
-
-function partirNombres(trozo: string): string[] {
-  return trozo
-    .replace(/[.!?¿¡]/g, '')
-    .split(/,|\sy\s|\se\s|\sni\s/)
-    .map((s) => s.replace(/^(un|una|unos|unas|el|la|los|las|de|algo de|sin)\s+/, '').trim())
-    .filter((s) => s.length > 1 && s.split(' ').length <= 4 && !NO_ES_ING.has(s));
-}
-
-/**
- * Plan B si el servidor del chatbot no responde: saca ingredientes de frases como "tengo pollo, arroz y zanahoria".
- * `forzarLista`: también parte listas sueltas ("vainilla, azúcar, clave de olof") cuando hay un tema pendiente.
- */
-function ingredientesDe(texto: string, catalogo: string[] = [], forzarLista = false): string[] {
-  const lower = texto.toLowerCase();
-  const m = lower.match(/(?:tengo|hay|con|usar)\s+(.+)/);
-  if (!m && !forzarLista) return [];
-  const trozo = m ? m[1] : lower;
-  return partirNombres(trozo).map((s) => corregirIngrediente(s, catalogo));
-}
 
 async function preguntarAlServidor(historial: Mensaje[], contexto: any): Promise<Accion | null> {
   const corte = new AbortController();
@@ -526,6 +499,8 @@ export default function ChatbotScreen() {
   function idMasParecido(nombre: string): number | null {
     const k = claveIng(nombre);
     if (k && ctx.idsPorClave[k]) return ctx.idsPorClave[k];
+    const delCatalogo = idDeCatalogo(nombre);
+    if (delCatalogo) return delCatalogo;
     let mejorId: number | null = null;
     let mejorD = 3;
     let empates = 0;
@@ -654,7 +629,7 @@ export default function ChatbotScreen() {
 
   function catalogoActual(): string[] {
     const deReceta = ctx.receta?.detalle.map((d) => d.ingrediente.nombre) ?? [];
-    return [...deReceta, ...catalogoSustitutos()];
+    return [...deReceta, ...catalogoEnMemoria(), ...catalogoSustitutos()];
   }
 
   function contextoParaServidor() {
@@ -978,8 +953,8 @@ export default function ChatbotScreen() {
         return;
       }
 
-      // 1b) "Tengo pollo y arroz": se entiende aquí mismo, sin esperar a la IA (más rápido y sin confundirse).
-      if (/^\s*(hola,?\s*)?(solo\s+)?(tengo|me quedan|me sobran|hay)\b/i.test(limpio) && !/\b(no|sin|sino)\b/i.test(limpio)) {
+      // "Tengo pollo y arroz" o una lista suelta ("vainilla, azúcar, clavo"): aquí mismo, sin la IA.
+      if (!/\b(no|sin|sino)\b/i.test(limpio)) {
         const ing = ingredientesDe(limpio, catalogoActual());
         if (ing.length > 0) {
           ctx.ingredientes = ing;
@@ -1031,7 +1006,7 @@ export default function ChatbotScreen() {
       }
 
       // Si el modelo se equivocó y dejó una frase tipo "tengo pollo y arroz" como charla, igual se busca la receta.
-      if (a.accion === 'ninguna' && /\btengo\b/i.test(limpio) && !ctx.pendiente && !ctx.receta) {
+      if (a.accion === 'ninguna' && !ctx.pendiente && !ctx.receta) {
         const ing = ingredientesDe(limpio, catalogoActual());
         if (ing.length > 0) {
           ctx.ingredientes = ing;
@@ -1141,6 +1116,7 @@ export default function ChatbotScreen() {
   useEffect(() => {
     despertarChat();
     despertarServidor();
+    cargarCatalogoIngredientes().catch(() => undefined);
     setChips(chipsIniciales());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
