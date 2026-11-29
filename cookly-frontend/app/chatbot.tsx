@@ -32,6 +32,7 @@ import {
 import {
   coincidenciaBuena, compararCandidatas, DESPENSA, detalleReceta, faltantesVisibles, puntuarCandidata,
 } from '../lib/chatbot/recetas';
+import { idiomaVoz } from '../lib/chatbot/voz';
 
 const URL_BASE_CHAT = 'https://cookly-chatbot-jf3m.onrender.com';
 const URL_CHAT = `${URL_BASE_CHAT}/chat`;
@@ -329,11 +330,16 @@ export default function ChatbotScreen() {
     setEscuchando(false);
     const dicho = textoReconocidoRef.current.trim();
     textoReconocidoRef.current = '';
-    if (modoVozRef.current && dicho !== '') enviarRef.current(dicho, true);
+    if (!modoVozRef.current) return;
+    if (dicho) enviarRef.current(dicho, true);
+    else agregar({ esUsuario: false, texto: 'No te escuché bien. Prueba otra vez o escríbeme.' });
   });
   useSpeechRecognitionEvent('error', (event) => {
     console.log('ERROR DE RECONOCIMIENTO DE VOZ:', event.error, event.message);
     setEscuchando(false);
+    if (!modoVozRef.current) return;
+    if (event.error === 'no-speech' || event.error === 'speech-timeout') return;
+    agregar({ esUsuario: false, texto: 'No pude usar el micrófono. Puedes escribirme el mensaje.' });
   });
 
   const iniciarEscucha = async () => {
@@ -342,7 +348,7 @@ export default function ChatbotScreen() {
       Alert.alert('Permiso necesario', 'Cookly necesita acceso al micrófono para escucharte.');
       return;
     }
-    ExpoSpeechRecognitionModule.start({ lang: 'es-PE', interimResults: true, continuous: false });
+    ExpoSpeechRecognitionModule.start({ lang: idiomaVoz(), interimResults: true, continuous: false });
   };
   const activarModoVoz = async () => {
     modoVozRef.current = true;
@@ -376,7 +382,7 @@ export default function ChatbotScreen() {
       if (leer && modoVozRef.current) {
         setHablando(true);
         Speech.speak((extra.resumen ?? t).replace(/\*\*/g, ''), {
-          language: 'es-PE', pitch: 1.05, rate: 0.92,
+          language: idiomaVoz(), pitch: 1.05, rate: 0.92,
           onDone: () => {
             setHablando(false);
             if (modoVozRef.current) iniciarEscucha();
