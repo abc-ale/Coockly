@@ -5,6 +5,7 @@ import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
 import { router } from 'expo-router';
 import { api, despertarServidor, registrarNoAutorizado } from '../lib/api';
+import { limpiarSesionChat } from '../lib/chatbot/sesion';
 import { supabase } from '../lib/supabase';
 import { actualizarPerfilSupabase } from '../lib/perfilSupabase';
 import { quitarPushToken } from '../notificaciones/registrarPush';
@@ -55,6 +56,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Si el servidor responde 401 (sesión vencida), cerramos la sesión de verdad y volvemos al login.
   useEffect(() => {
     registrarNoAutorizado(() => {
+      limpiarSesionChat();
       setToken(null);
       setUsuario(null);
       router.replace('/login');
@@ -232,6 +234,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Primero, mientras la sesión sigue activa: el servidor necesita saber quién es.
     await quitarPushToken();
     await cancelarRecordatorios();
+    limpiarSesionChat();
     setToken(null);
     setUsuario(null);
     await Promise.all([AsyncStorage.multiRemove(['cookly_token', 'cookly_user']), supabase.auth.signOut()]);

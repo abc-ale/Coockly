@@ -62,7 +62,7 @@ export function idDeCatalogo(nombre: string): number | null {
 export async function cargarCatalogoIngredientes(): Promise<string[]> {
   if (cache && Date.now() - cache.en < TTL_MS) return cache.nombres;
   try {
-    const { data } = await api.get('/ingredientes');
+    const { data } = await api.get('/ingredientes', { sinCerrarSesion: true });
     const lista = Array.isArray(data) ? data : [];
     const nombres: string[] = [];
     const ids: Record<string, number> = {};
@@ -84,9 +84,13 @@ export async function cargarCatalogoIngredientes(): Promise<string[]> {
   }
 }
 
+export function limpiarCatalogoIngredientes() {
+  cache = null;
+}
+
 /** Solo para pruebas. */
 export function _resetCatalogoIngredientes() {
-  cache = null;
+  limpiarCatalogoIngredientes();
 }
 
 export function _ponerCatalogoIngredientes(nombres: string[], ids: Record<string, number> = {}) {

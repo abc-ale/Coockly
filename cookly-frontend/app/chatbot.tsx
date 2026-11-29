@@ -33,6 +33,7 @@ import {
   coincidenciaBuena, compararCandidatas, DESPENSA, detalleReceta, faltantesVisibles, puntuarCandidata,
 } from '../lib/chatbot/recetas';
 import { idiomaVoz } from '../lib/chatbot/voz';
+import { guardarSesionChat, leerSesionChat, limpiarSesionChat } from '../lib/chatbot/sesion';
 
 const URL_BASE_CHAT = 'https://cookly-chatbot-jf3m.onrender.com';
 const URL_CHAT = `${URL_BASE_CHAT}/chat`;
@@ -43,7 +44,6 @@ type FotoSesion = {
   ctx: any;
   idSeq: number;
 };
-let sesionViva: FotoSesion | null = null;
 
 /** El servidor del chatbot se duerme si nadie lo usa; al abrir la pantalla lo despertamos para que el primer mensaje no espere. */
 let chatDespierto = 0;
@@ -266,13 +266,13 @@ async function preguntarAlServidor(
 export default function ChatbotScreen() {
   const insets = useSafeAreaInsets();
   const { ref: barraRef, margen: margenBarra, abierto: tecladoAbierto } = useBarraSobreTeclado();
-  const [mensajes, setMensajes] = useState<Mensaje[]>(() => sesionViva?.mensajes ?? [{ id: '0', esUsuario: false, texto: SALUDO }]);
+  const [mensajes, setMensajes] = useState<Mensaje[]>(() => leerSesionChat<FotoSesion>()?.mensajes ?? [{ id: '0', esUsuario: false, texto: SALUDO }]);
   const [texto, setTexto] = useState('');
   const [cargando, setCargando] = useState(false);
   const [escuchando, setEscuchando] = useState(false);
   const [modoVoz, setModoVoz] = useState(false);
   const [hablando, setHablando] = useState(false);
-  const [chips, setChips] = useState<Chip[]>(() => sesionViva?.chips ?? []);
+  const [chips, setChips] = useState<Chip[]>(() => leerSesionChat<FotoSesion>()?.chips ?? []);
   const [esperaChef, setEsperaChef] = useState<string | null>(null);
 
   const lista = useRef<FlatList<Mensaje>>(null);
@@ -280,7 +280,7 @@ export default function ChatbotScreen() {
   const modoVozRef = useRef(false);
   const cargandoRef = useRef(false);
   const enviarRef = useRef<(contenido: string, esPorVoz?: boolean) => void>(() => undefined);
-  const idRef = useRef(sesionViva?.idSeq ?? 1);
+  const idRef = useRef(leerSesionChat<FotoSesion>()?.idSeq ?? 1);
   const bajarT = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mensajesRef = useRef<Mensaje[]>(mensajes);
   mensajesRef.current = mensajes;
@@ -288,7 +288,7 @@ export default function ChatbotScreen() {
 
   // Lo que el chef recuerda de la conversación.
   const ctx = useRef<CtxChef>((() => {
-    const s = sesionViva?.ctx;
+    const s = leerSesionChat<FotoSesion>()?.ctx;
     if (!s) return ctxVacio();
     return {
       ...ctxVacio(),
@@ -1288,22 +1288,22 @@ export default function ChatbotScreen() {
     despertarChat();
     despertarServidor();
     cargarCatalogoIngredientes().catch(() => undefined);
-    if (!sesionViva) setChips(chipsIniciales());
+    if (!leerSesionChat<FotoSesion>()) setChips(chipsIniciales());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
-    sesionViva = {
+    guardarSesionChat({
       mensajes,
       chips,
       idSeq: idRef.current,
       ctx: { ...ctx, mostradas: Array.from(ctx.mostradas) },
-    };
+    });
   }, [mensajes, chips, ctx]);
 
   function nuevaConversacion() {
     toque();
-    sesionViva = null;
+    guardarSesionChat(null);
     idRef.current = 1;
     ctx.ingredientes = [];
     ctx.excluidos = [];

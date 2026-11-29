@@ -7,15 +7,21 @@ export type EntradaSustituto = { opciones: string[]; uso: Uso };
 
 export type ResultadoCorreccion = { texto: string; ambiguos?: [string, string] };
 
+/** Singular de una palabra: papas→papa, lentejas→lenteja, frijoles→frijol, nueces→nuez. No toca "res". */
+function singularPalabra(w: string): string {
+  if (!w || w.length <= 3) return w;
+  if (w.length > 4 && w.endsWith('ces')) return `${w.slice(0, -3)}z`;
+  if (w.length > 4 && w.endsWith('les')) return w.slice(0, -2);
+  if (w.endsWith('s')) return w.slice(0, -1);
+  return w;
+}
+
 /** Minúsculas, sin tildes y sin plural de la última palabra: "Zanahorias" = "zanahoria", "carne de res" se queda igual. */
 export function claveIng(t: string): string {
   const x = (t ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
   if (!x) return x;
   const partes = x.split(/\s+/);
-  const ultima = partes[partes.length - 1];
-  if (ultima && ultima.length > 3 && ultima.endsWith('s')) {
-    partes[partes.length - 1] = ultima.slice(0, -1);
-  }
+  partes[partes.length - 1] = singularPalabra(partes[partes.length - 1]);
   return partes.join(' ');
 }
 

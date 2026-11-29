@@ -34,6 +34,14 @@ test('papa y papas son el mismo ingrediente; carne cubre carne de res', () => {
   assert.equal(claveIng('carne de res').endsWith('res'), true);
 });
 
+test('lentejas coincide con lenteja; frijoles con frijol; nueces con nuez', () => {
+  assert.equal(claveIng('lentejas'), claveIng('lenteja'));
+  assert.equal(claveIng('frijoles'), claveIng('frijol'));
+  assert.equal(claveIng('nueces'), claveIng('nuez'));
+  assert.equal(mismo('frijoles', 'frijol'), true);
+  assert.equal(mismo('lentejas', 'lenteja'), true);
+});
+
 test('umbral: palabras cortas no aceptan distancia 2', () => {
   assert.equal(umbralTipeo(4), 1);
   assert.equal(umbralTipeo(5), 1);

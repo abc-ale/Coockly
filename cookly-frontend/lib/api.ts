@@ -6,6 +6,8 @@ declare module 'axios' {
   interface AxiosRequestConfig {
     /** Permite reintentar aunque sea POST (úsalo solo en llamadas seguras de repetir, como el login). */
     reintentar?: boolean;
+    /** Si es true, un 401 no cierra la sesión (catálogos opcionales). */
+    sinCerrarSesion?: boolean;
     __intentos?: number;
   }
 }
@@ -69,8 +71,10 @@ api.interceptors.response.use(
 
     // Sesión vencida (usuario: 30 días; administrador: 30 min sin actividad): limpiar y avisar a la app.
     if (estado === 401 && config?.headers?.Authorization && !config.url?.includes('/autenticacion/')) {
-      await AsyncStorage.multiRemove(['cookly_token', 'cookly_user']);
-      alNoAutorizado?.();
+      if (!config.sinCerrarSesion) {
+        await AsyncStorage.multiRemove(['cookly_token', 'cookly_user']);
+        alNoAutorizado?.();
+      }
       return Promise.reject(error);
     }
 
