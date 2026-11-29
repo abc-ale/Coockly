@@ -6,7 +6,7 @@
 // El servidor del chatbot (Groq) solo entiende lo que dices; la receta y las cantidades salen de la base de datos de Cookly.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, TextInput, StyleSheet, FlatList, Pressable, KeyboardAvoidingView, Platform, ScrollView, Animated, Alert,
+  View, Text, TextInput, StyleSheet, FlatList, Pressable, KeyboardAvoidingView, Platform, Animated, Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -51,6 +51,7 @@ type Mensaje = {
   esUsuario: boolean;
   texto?: string;
   receta?: TarjetaChat;
+  lista?: { id: number; nombre: string; personas: number };
   /** Para enviarlo al servidor como parte de la conversación. */
   resumen?: string;
 };
@@ -78,7 +79,7 @@ type Accion = {
 
 type CambioReceta = { sacado: string; puesto?: string };
 
-type Chip = { texto: string; color: string; alTocar: () => void };
+type Chip = { texto: string; color: string; mensaje?: string; irA?: string };
 
 /** ¿La receta usa este ingrediente que dijo el usuario? ("carne" también cuenta para "carne de res"). */
 function recetaUsa(detalle: IngredienteReceta[], ing: string): boolean {
@@ -196,8 +197,11 @@ export default function ChatbotScreen() {
   const lista = useRef<FlatList<Mensaje>>(null);
   const textoReconocidoRef = useRef('');
   const modoVozRef = useRef(false);
+  const cargandoRef = useRef(false);
+  const enviarRef = useRef<(contenido: string, esPorVoz?: boolean) => void>(() => undefined);
   const mensajesRef = useRef<Mensaje[]>(mensajes);
   mensajesRef.current = mensajes;
+  cargandoRef.current = cargando;
 
   // Lo que el chef recuerda de la conversación.
   const ctx = useRef({
@@ -248,7 +252,7 @@ export default function ChatbotScreen() {
     setEscuchando(false);
     const dicho = textoReconocidoRef.current.trim();
     textoReconocidoRef.current = '';
-    if (modoVozRef.current && dicho !== '') enviar(dicho, true);
+    if (modoVozRef.current && dicho !== '') enviarRef.current(dicho, true);
   });
   useSpeechRecognitionEvent('error', (event) => {
     console.log('ERROR DE RECONOCIMIENTO DE VOZ:', event.error, event.message);
@@ -309,9 +313,9 @@ export default function ChatbotScreen() {
 
   /** Botones que aparecen debajo, según en qué punto va la conversación. */
   const chipsDeReceta = (): Chip[] => [
-    { texto: 'Otra receta', color: colors.magic, alTocar: () => enviar('Otra receta') },
-    { texto: 'Cambiar un ingrediente', color: colors.accent, alTocar: () => cambiarIngredienteChip() },
-    { texto: 'Enviar a la lista', color: colors.primaryLight, alTocar: () => enviar('Envía los ingredientes a mi lista') },
+    { texto: 'Otra receta', color: colors.magic, mensaje: 'Otra receta' },
+    { texto: 'Cambiar un ingrediente', color: colors.accent, mensaje: 'Cambiar un ingrediente' },
+    { texto: 'Enviar a la lista', color: colors.primaryLight, mensaje: 'Envía los ingredientes a mi lista' },
   ];
 
   function textoChip(t: string): string {
@@ -320,19 +324,19 @@ export default function ChatbotScreen() {
   }
 
   const chipsTrasCambio = (): Chip[] => [
-    { texto: textoChip('Otra receta'), color: colors.magic, alTocar: () => enviar('Otra receta') },
-    { texto: textoChip('Enviar a la lista'), color: colors.primaryLight, alTocar: () => enviar('Envía los ingredientes a mi lista') },
-    { texto: textoChip('Cambiar otro ingrediente'), color: colors.accent, alTocar: () => cambiarIngredienteChip() },
+    { texto: textoChip('Otra receta'), color: colors.magic, mensaje: 'Otra receta' },
+    { texto: textoChip('Enviar a la lista'), color: colors.primaryLight, mensaje: 'Envía los ingredientes a mi lista' },
+    { texto: textoChip('Cambiar otro'), color: colors.accent, mensaje: 'Cambiar un ingrediente' },
     ...(ctx.cambios.length
-      ? [{ texto: textoChip('Deshacer cambio'), color: colors.accent, alTocar: () => deshacerCambio() }]
+      ? [{ texto: textoChip('Deshacer cambio'), color: colors.accent, mensaje: 'Deshacer cambio' }]
       : []),
   ];
 
   function chipsCoincidenciaDebil(): Chip[] {
     return [
-      { texto: 'Ver igual', color: colors.magic, alTocar: () => enviar('Ver igual') },
-      { texto: 'Quitar un ingrediente', color: colors.accent, alTocar: () => enviar('Quitar un ingrediente') },
-      { texto: 'Buscar con menos', color: colors.primaryLight, alTocar: () => enviar('Buscar con menos') },
+      { texto: 'Ver igual', color: colors.magic, mensaje: 'Ver igual' },
+      { texto: 'Quitar un ingrediente', color: colors.accent, mensaje: 'Quitar un ingrediente' },
+      { texto: 'Buscar con menos', color: colors.primaryLight, mensaje: 'Buscar con menos' },
     ];
   }
 
@@ -404,7 +408,7 @@ export default function ChatbotScreen() {
     return nombres.map((n, i) => ({
       texto: textoChip(n),
       color: [colors.magic, colors.accent, colors.primaryLight][i % 3],
-      alTocar: () => enviar(n),
+      mensaje: n,
     }));
   };
 
@@ -594,23 +598,6 @@ export default function ChatbotScreen() {
     setChips(chipsTrasCambio());
   };
 
-  const deshacerCambio = () => {
-    seleccion();
-    agregar({ esUsuario: true, texto: 'Deshacer cambio' });
-    if (!ctx.receta || ctx.cambios.length === 0) {
-      decir('No hay ningún cambio que deshacer.');
-      setChips(chipsDeReceta());
-      return;
-    }
-    ctx.receta.detalle = ctx.detalleOriginal.map((d) => ({ ...d, ingrediente: { ...d.ingrediente } }));
-    ctx.cambios = [];
-    ctx.pendiente = null;
-    decir(`Listo, **${ctx.receta.nombre}** volvió a sus ingredientes originales.`, { resumen: `Restauré ${ctx.receta.nombre}.` });
-    const lineas = ctx.receta.detalle.map((i) => `• ${textoIngrediente(i.cantidad, i.unidad, i.ingrediente.nombre, ctx.personas, 'original')}`);
-    if (lineas.length > 0) agregar({ esUsuario: false, texto: lineas.join('\n'), resumen: 'Ingredientes originales.' });
-    setChips(chipsDeReceta());
-  };
-
   const enviarALaLista = useCallback(
     async (porVoz: boolean) => {
       const r = ctx.receta;
@@ -641,25 +628,21 @@ export default function ChatbotScreen() {
           ? ` No encontré ${unir(sinCatalogo)} en el catálogo de Cookly; ${sinCatalogo.length === 1 ? 'lo añadí' : 'los añadí'} a la lista con su nombre.`
           : '';
         decir(`¡Listo! Envié los ingredientes de **${r.nombre}** para ${ctx.personas} personas a tu lista de compras.${resumenCambios}${aviso}`, { resumen: `Envié ${r.nombre} a tu lista.` }, porVoz);
+        agregar({
+          esUsuario: false,
+          resumen: `Envié ${r.nombre} a tu lista.`,
+          lista: { id: lista.id, nombre: r.nombre, personas: ctx.personas },
+        });
         setChips([
-          { texto: 'Ver mi lista', color: colors.magic, alTocar: () => router.push(`/lista-compra/${lista.id}`) },
-          { texto: 'Otra receta', color: colors.accent, alTocar: () => enviar('Otra receta') },
+          { texto: 'Ver mi lista', color: colors.magic, irA: `/lista-compra/${lista.id}` },
+          { texto: 'Otra receta', color: colors.accent, mensaje: 'Otra receta' },
         ]);
       } catch {
         decir('No pude enviar los ingredientes a tu lista. Inténtalo de nuevo en un momento.', {}, porVoz);
       }
     },
-    [decir]
+    [agregar, decir]
   );
-
-  const cambiarIngredienteChip = () => {
-    seleccion();
-    agregar({ esUsuario: true, texto: 'Cambiar un ingrediente' });
-    ctx.pendiente = nuevoTema('ingrediente_a_cambiar');
-    decirPregunta('Claro. ¿Qué ingrediente quieres cambiar?', {}, false, 'Toca un chip de la receta o escribe el nombre, por ejemplo "canela".');
-    const chipsIng = chipsDeIngredientesReceta();
-    setChips(chipsIng.length ? chipsIng : chipsDeReceta());
-  };
 
   function catalogoActual(): string[] {
     const deReceta = ctx.receta?.detalle.map((d) => d.ingrediente.nombre) ?? [];
@@ -724,9 +707,9 @@ export default function ChatbotScreen() {
       ...sugerencias.map((s, i) => ({
         texto: textoChip(s),
         color: colores[i % 3],
-        alTocar: () => enviar(s),
+        mensaje: s,
       })),
-      { texto: 'Quitarlo', color: colors.primaryLight, alTocar: () => enviar('Quitarlo') },
+      { texto: 'Quitarlo', color: colors.primaryLight, mensaje: 'Quitarlo' },
     ]);
   }
 
@@ -744,8 +727,8 @@ export default function ChatbotScreen() {
       ctx.pendiente = nuevoTema('sustituto_de', { ingrediente });
       decir('No tengo una sugerencia segura para ese ingrediente. Dime con qué lo quieres reemplazar.', {}, porVoz);
       setChips([
-        { texto: 'Quitarlo', color: colors.accent, alTocar: () => enviar('Quitarlo') },
-        { texto: textoChip('Otra receta'), color: colors.primaryLight, alTocar: () => enviar('Otra receta') },
+        { texto: 'Quitarlo', color: colors.accent, mensaje: 'Quitarlo' },
+        { texto: textoChip('Otra receta'), color: colors.primaryLight, mensaje: 'Otra receta' },
       ]);
       return;
     }
@@ -764,7 +747,7 @@ export default function ChatbotScreen() {
         setChips(corr.ambiguos.map((n, i) => ({
           texto: textoChip(n),
           color: [colors.magic, colors.accent][i],
-          alTocar: () => enviar(n),
+          mensaje: n,
         })));
         return true;
       }
@@ -778,8 +761,8 @@ export default function ChatbotScreen() {
       const previas = ctx.pendiente?.sugerencias ?? [];
       const colores = [colors.magic, colors.accent, colors.primaryLight];
       setChips([
-        ...previas.map((s, i) => ({ texto: textoChip(s), color: colores[i % 3], alTocar: () => enviar(s) })),
-        { texto: 'Quitarlo', color: colors.accent, alTocar: () => enviar('Quitarlo') },
+        ...previas.map((s, i) => ({ texto: textoChip(s), color: colores[i % 3], mensaje: s })),
+        { texto: 'Quitarlo', color: colors.accent, mensaje: 'Quitarlo' },
       ]);
       return true;
     }
@@ -802,16 +785,17 @@ export default function ChatbotScreen() {
       `Toca "Sugerir sustituto", "Quitarlo" o dime qué tienes, por ejemplo "clavo de olor".`
     );
     setChips([
-      { texto: 'Sugerir sustituto', color: colors.magic, alTocar: () => enviar('Sugerir sustituto') },
-      { texto: 'Quitarlo', color: colors.accent, alTocar: () => enviar('Quitarlo') },
-      { texto: 'Tengo otro', color: colors.primaryLight, alTocar: () => enviar('Tengo otro') },
+      { texto: 'Sugerir sustituto', color: colors.magic, mensaje: 'Sugerir sustituto' },
+      { texto: 'Quitarlo', color: colors.accent, mensaje: 'Quitarlo' },
+      { texto: 'Tengo otro', color: colors.primaryLight, mensaje: 'Tengo otro' },
     ]);
   }
 
   /** Procesa lo que dijo el usuario. Los chips también pasan por aquí para que su mensaje se vea en el chat. */
   async function enviar(contenido: string, esPorVoz = false) {
     const limpio = contenido.trim();
-    if (!limpio || cargando) return;
+    if (!limpio || cargandoRef.current) return;
+    cargandoRef.current = true;
 
     agregar({ esUsuario: true, texto: limpio });
     setTexto('');
@@ -857,7 +841,7 @@ export default function ChatbotScreen() {
         setChips(ctx.ingredientes.slice(0, 6).map((n, i) => ({
           texto: textoChip(`Quitar ${n}`),
           color: [colors.magic, colors.accent, colors.primaryLight][i % 3],
-          alTocar: () => enviar(`Quitar ${n}`),
+          mensaje: `Quitar ${n}`,
         })));
         return;
       }
@@ -928,7 +912,7 @@ export default function ChatbotScreen() {
           setChips(corr.ambiguos.map((n, i) => ({
             texto: textoChip(n),
             color: [colors.magic, colors.accent][i],
-            alTocar: () => enviar(n),
+            mensaje: n,
           })));
           return;
         }
@@ -981,8 +965,8 @@ export default function ChatbotScreen() {
               `Por ejemplo, escribe "${ya[0]}" o toca el chip.`
             );
             setChips([
-              ...ya.map((s, i) => ({ texto: textoChip(s), color: [colors.magic, colors.accent, colors.primaryLight][i % 3], alTocar: () => enviar(s) })),
-              { texto: 'Quitarlo', color: colors.accent, alTocar: () => enviar('Quitarlo') },
+              ...ya.map((s, i) => ({ texto: textoChip(s), color: [colors.magic, colors.accent, colors.primaryLight][i % 3], mensaje: s })),
+              { texto: 'Quitarlo', color: colors.accent, mensaje: 'Quitarlo' },
             ]);
             return;
           }
@@ -997,9 +981,9 @@ export default function ChatbotScreen() {
           `Por ejemplo: "clavo de olor", o toca "Sugerir sustituto".`
         );
         setChips([
-          ...ya.map((s, i) => ({ texto: textoChip(s), color: [colors.magic, colors.accent, colors.primaryLight][i % 3], alTocar: () => enviar(s) })),
-          { texto: 'Sugerir sustituto', color: colors.magic, alTocar: () => enviar('Sugerir sustituto') },
-          { texto: 'Quitarlo', color: colors.accent, alTocar: () => enviar('Quitarlo') },
+          ...ya.map((s, i) => ({ texto: textoChip(s), color: [colors.magic, colors.accent, colors.primaryLight][i % 3], mensaje: s })),
+          { texto: 'Sugerir sustituto', color: colors.magic, mensaje: 'Sugerir sustituto' },
+          { texto: 'Quitarlo', color: colors.accent, mensaje: 'Quitarlo' },
         ]);
         return;
       }
@@ -1169,6 +1153,7 @@ export default function ChatbotScreen() {
         }
       }
     } finally {
+      cargandoRef.current = false;
       setCargando(false);
       // Los botones nunca se quedan sin aparecer: si ninguna rama puso otros, vuelven los que tocan.
       setChips((prev) => (prev.length > 0 ? prev : ctx.receta ? chipsDeReceta() : chipsIniciales()));
@@ -1176,10 +1161,12 @@ export default function ChatbotScreen() {
   }
 
   const chipsIniciales = (): Chip[] => [
-    { texto: 'Tengo pollo y arroz', color: colors.magic, alTocar: () => enviar('Tengo pollo y arroz') },
-    { texto: 'Algo rápido', color: colors.accent, alTocar: () => enviar('Quiero algo rápido para cocinar hoy') },
-    { texto: 'Un postre', color: colors.primaryLight, alTocar: () => enviar('Quiero un postre') },
+    { texto: 'Tengo pollo y arroz', color: colors.magic, mensaje: 'Tengo pollo y arroz' },
+    { texto: 'Algo rápido', color: colors.accent, mensaje: 'Quiero algo rápido para cocinar hoy' },
+    { texto: 'Un postre', color: colors.primaryLight, mensaje: 'Quiero un postre' },
   ];
+
+  enviarRef.current = enviar;
 
   useEffect(() => {
     despertarChat();
@@ -1226,8 +1213,21 @@ export default function ChatbotScreen() {
         showsVerticalScrollIndicator={false}
         onContentSizeChange={bajar}
         renderItem={({ item }) => (
-          <EntradaSuave distancia={8} style={item.receta ? { alignSelf: 'flex-start', width: '88%' } : { alignSelf: item.esUsuario ? 'flex-end' : 'flex-start', maxWidth: '86%' }}>
-            {item.receta ? (
+          <EntradaSuave distancia={8} style={item.receta || item.lista ? { alignSelf: 'flex-start', width: '88%' } : { alignSelf: item.esUsuario ? 'flex-end' : 'flex-start', maxWidth: '86%' }}>
+            {item.lista ? (
+              <View style={st.tarjetaLista} accessibilityRole="summary">
+                <Text style={st.tarjetaNombre}>Ya está en tu lista</Text>
+                <Text style={st.tarjetaMeta}>Ingredientes de {item.lista.nombre} para {item.lista.personas} {item.lista.personas === 1 ? 'persona' : 'personas'}.</Text>
+                <Pressable
+                  onPress={() => { toque(); router.push(`/lista-compra/${item.lista!.id}`); }}
+                  style={({ pressed }) => [st.verReceta, pressed && { opacity: 0.85 }]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Ver mi lista"
+                >
+                  <Text style={st.verRecetaTexto}>Ver mi lista</Text>
+                </Pressable>
+              </View>
+            ) : item.receta ? (
               <View style={st.tarjetaReceta}>
                 <ImagenReceta uri={item.receta.portada} ancho={240} tamanoIcono={26} style={st.tarjetaFoto} />
                 <View style={{ flex: 1, minWidth: 0 }}>
@@ -1235,7 +1235,7 @@ export default function ChatbotScreen() {
                   <Text style={st.tarjetaMeta}>
                     {[item.receta.minutos ? `${item.receta.minutos} min` : null, item.receta.pasos ? `${item.receta.pasos} pasos` : null].filter(Boolean).join(' · ')}
                   </Text>
-                  <Pressable onPress={() => verReceta(item.receta!)} style={({ pressed }) => [st.verReceta, pressed && { opacity: 0.85 }]}>
+                  <Pressable onPress={() => verReceta(item.receta!)} style={({ pressed }) => [st.verReceta, pressed && { opacity: 0.85 }]} accessibilityRole="button" accessibilityLabel={`Ver receta ${item.receta.nombre}`}>
                     <Text style={st.verRecetaTexto}>Ver receta</Text>
                   </Pressable>
                 </View>
@@ -1255,17 +1255,28 @@ export default function ChatbotScreen() {
       />
 
       {chips.length > 0 && !cargando ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={st.chips}>
+        <View style={st.chips}>
           {chips.map((c, i) => (
             <Pressable
               key={`${c.texto}-${i}`}
-              onPress={() => { seleccion(); c.alTocar(); }}
+              onPress={() => {
+                if (c.irA) {
+                  toque();
+                  router.push(c.irA as `/lista-compra/${string}`);
+                  return;
+                }
+                if (cargandoRef.current) return;
+                seleccion();
+                enviarRef.current(c.mensaje ?? c.texto);
+              }}
               style={({ pressed }) => [st.chip, { backgroundColor: c.color }, pressed && { opacity: 0.85 }]}
+              accessibilityRole="button"
+              accessibilityLabel={c.texto}
             >
-              <Text style={st.chipTexto} numberOfLines={1}>{c.texto}</Text>
+              <Text style={st.chipTexto}>{c.texto}</Text>
             </Pressable>
           ))}
-        </ScrollView>
+        </View>
       ) : null}
 
       <View ref={barraRef} collapsable={false} style={[st.barra, { paddingBottom: tecladoAbierto ? 10 : insets.bottom + 12, marginBottom: margenBarra }]}>
@@ -1280,10 +1291,10 @@ export default function ChatbotScreen() {
             value={texto}
             onChangeText={setTexto}
             editable={!modoVoz}
-            onSubmitEditing={() => enviar(texto)}
+            onSubmitEditing={() => enviarRef.current(texto)}
             returnKeyType="send"
           />
-          <Pressable onPress={() => { toque(); enviar(texto); }} style={st.enviar} accessibilityLabel="Enviar">
+          <Pressable onPress={() => { toque(); enviarRef.current(texto); }} style={st.enviar} accessibilityRole="button" accessibilityLabel="Enviar">
             <Ionicons name="paper-plane" size={18} color={colors.white} />
           </Pressable>
         </View>
@@ -1326,9 +1337,10 @@ const st = StyleSheet.create({
   verReceta: { alignSelf: 'flex-start', backgroundColor: colors.primary, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 6, marginTop: 8 },
   verRecetaTexto: { fontFamily: fonts.bodyBold, fontSize: 13, color: colors.white },
 
-  chips: { paddingHorizontal: 20, paddingVertical: 8, gap: 8 },
-  chip: { borderRadius: 999, paddingHorizontal: 16, minHeight: 40, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
-  chipTexto: { fontFamily: fonts.bodyBold, fontSize: 14, lineHeight: 20, color: colors.text, includeFontPadding: false },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 20, paddingVertical: 8, paddingRight: 28, gap: 8 },
+  chip: { borderRadius: 999, paddingHorizontal: 14, minHeight: 40, maxWidth: '100%', alignItems: 'center', justifyContent: 'center' },
+  chipTexto: { fontFamily: fonts.bodyBold, fontSize: 13, lineHeight: 18, color: colors.text, includeFontPadding: false },
+  tarjetaLista: { backgroundColor: colors.magic, borderRadius: 24, padding: 16, gap: 6, alignSelf: 'flex-start', width: '88%' },
 
   barra: { paddingHorizontal: 16, paddingTop: 6 },
   entrada: {
