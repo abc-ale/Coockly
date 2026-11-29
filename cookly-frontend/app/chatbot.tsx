@@ -22,6 +22,10 @@ import { api, despertarServidor } from '../lib/api';
 import { useBarraSobreTeclado } from '../lib/teclado';
 import { colors, fonts } from '../constants/theme';
 import { claveIng, catalogoSustitutos, corregirIngrediente, distancia, resolverCorreccion, sugerirSustitutos } from '../lib/sustitutos';
+import {
+  esAfirmacion, esMismaPregunta, esPedidoIdeas, extraerPorciones, interpretarRespuestaPendiente, nuevoTema,
+  pendienteCaduco, reformular, type TemaPendiente,
+} from '../lib/chatbot/conversacion';
 
 const URL_BASE_CHAT = 'https://cookly-chatbot-jf3m.onrender.com';
 const URL_CHAT = `${URL_BASE_CHAT}/chat`;
@@ -67,14 +71,6 @@ type Accion = {
   excluir: string[];
   porciones: number | null;
   sugerencias: string[];
-};
-
-type TemaPendiente = {
-  tipo: 'elegir_ingrediente' | 'elegir_sustituto';
-  ingrediente?: string;
-  sugerencias?: string[];
-  desde: number;
-  turnos: number;
 };
 
 type CambioReceta = { sacado: string; puesto?: string };
@@ -148,13 +144,8 @@ function Escribiendo() {
 const RE_OTRA = /\b(otra( receta| opci[oó]n)?|algo (distinto|diferente)|no me gusta)\b/i;
 const RE_LISTA = /\b(env[ií]a|manda|pasa|agrega|a[ñn]ade|guarda)\b.*\blista\b|\blista (de compras?|del s[uú]per)\b/i;
 const RE_PORCIONES = /(?:para|x|por)\s*(\d{1,3})(?:\s*(?:personas?|porciones|comensales|pax))?/i;
-const RE_AFIRMA = /^(s[ií]|claro|dale|ok+|okay|ya|vale|bueno|por favor)([.!¡?¿\s]|$)/i;
-const RE_IDEAS = /\b(sugi[eé]reme|suger(ir|encia)?|ideas?|dame ideas|quiero ideas|quiero que me (des|de) ideas|cu[aá]l me recomiendas?|por cu[aá]l( lo)? (lo )?(sustitu|cambio|cambi|reemplaz)|con qu[eé]( lo)? (lo )?(sustitu|cambio|reemplaz)|sustituir[ií]as|cambiar[ií]as|reemplazar[ií]as)\b/i;
-const RE_NIEGA = /\b(sin reemplazo|d[eé]jalo as[ií]|solo qu[ií]talo|qu[ií]talo( sin)?|no (lo )?(reemplac|sustitu|cambies))\b/i;
-const RE_NIEGA_CORTA = /^(no|nop)([.!¡?¿\s]|$)/i;
 const RE_HABLA_CAMBIO = /\b(cambiar|cambi(o|ar)|sustitu|reemplaz|por cu[aá]l|con qu[eé] lo)\b/i;
 const RE_TEMA_NUEVO = /\b(postre|torta|flan|algo r[aá]pido|qu[eé] cocino|men[uú]|desayuno|almuerzo|cena)\b/i;
-const RE_IDEAS_SUELTAS = /^(ideas?|dame ideas)$/i;
 const MAX_CHIP = 24;
 const NO_ES_ING = new Set(['ideas', 'idea', 'por', 'cual', 'quiero', 'que', 'me', 'des', 'de', 'dame', 'algo', 'sustituto', 'reemplazo', 'hola', 'si', 'sí', 'no', 'ok', 'claro', 'dale', 'ya', 'con', 'cual', 'lo', 'la', 'el']);
 
@@ -251,6 +242,7 @@ export default function ChatbotScreen() {
     detalleOriginal: [] as IngredienteReceta[],
     etiquetas: [] as string[],
     idsPorClave: {} as Record<string, number>,
+    ultimaPregunta: null as string | null,
   }).current;
 
   useEffect(() => {
@@ -343,9 +335,9 @@ export default function ChatbotScreen() {
 
   /** Botones que aparecen debajo, según en qué punto va la conversación. */
   const chipsDeReceta = (): Chip[] => [
-    { texto: 'Otra receta', color: colors.magic, alTocar: () => enviar('Otra receta', false, true) },
+    { texto: 'Otra receta', color: colors.magic, alTocar: () => enviar('Otra receta') },
     { texto: 'Cambiar un ingrediente', color: colors.accent, alTocar: () => cambiarIngredienteChip() },
-    { texto: 'Enviar a la lista', color: colors.primaryLight, alTocar: () => enviar('Envía los ingredientes a mi lista', false, true) },
+    { texto: 'Enviar a la lista', color: colors.primaryLight, alTocar: () => enviar('Envía los ingredientes a mi lista') },
   ];
 
   function textoChip(t: string): string {
@@ -354,8 +346,8 @@ export default function ChatbotScreen() {
   }
 
   const chipsTrasCambio = (): Chip[] => [
-    { texto: textoChip('Otra receta'), color: colors.magic, alTocar: () => enviar('Otra receta', false, true) },
-    { texto: textoChip('Enviar a la lista'), color: colors.primaryLight, alTocar: () => enviar('Envía los ingredientes a mi lista', false, true) },
+    { texto: textoChip('Otra receta'), color: colors.magic, alTocar: () => enviar('Otra receta') },
+    { texto: textoChip('Enviar a la lista'), color: colors.primaryLight, alTocar: () => enviar('Envía los ingredientes a mi lista') },
     { texto: textoChip('Cambiar otro ingrediente'), color: colors.accent, alTocar: () => cambiarIngredienteChip() },
     ...(ctx.cambios.length
       ? [{ texto: textoChip('Deshacer cambio'), color: colors.accent, alTocar: () => deshacerCambio() }]
@@ -642,7 +634,7 @@ export default function ChatbotScreen() {
         decir(`¡Listo! Envié los ingredientes de **${r.nombre}** para ${ctx.personas} personas a tu lista de compras.${resumenCambios}${aviso}`, { resumen: `Envié ${r.nombre} a tu lista.` }, porVoz);
         setChips([
           { texto: 'Ver mi lista', color: colors.magic, alTocar: () => router.push(`/lista-compra/${lista.id}`) },
-          { texto: 'Otra receta', color: colors.accent, alTocar: () => enviar('Otra receta', false, true) },
+          { texto: 'Otra receta', color: colors.accent, alTocar: () => enviar('Otra receta') },
         ]);
       } catch {
         decir('No pude enviar los ingredientes a tu lista. Inténtalo de nuevo en un momento.', {}, porVoz);
@@ -654,8 +646,8 @@ export default function ChatbotScreen() {
   const cambiarIngredienteChip = () => {
     seleccion();
     agregar({ esUsuario: true, texto: 'Cambiar un ingrediente' });
-    ctx.pendiente = nuevoTema('elegir_ingrediente');
-    decir('Claro. ¿Qué ingrediente quieres cambiar?');
+    ctx.pendiente = nuevoTema('ingrediente_a_cambiar');
+    decirPregunta('Claro. ¿Qué ingrediente quieres cambiar?', {}, false, 'Toca un chip de la receta o escribe el nombre, por ejemplo "canela".');
     const chipsIng = chipsDeIngredientesReceta();
     setChips(chipsIng.length ? chipsIng : chipsDeReceta());
   };
@@ -665,17 +657,15 @@ export default function ChatbotScreen() {
     return [...deReceta, ...catalogoSustitutos()];
   }
 
-  function nuevoTema(tipo: TemaPendiente['tipo'], extra: Partial<TemaPendiente> = {}): TemaPendiente {
-    return { tipo, desde: Date.now(), turnos: 0, ...extra };
-  }
-
   function contextoParaServidor() {
     return {
       receta: ctx.receta?.nombre ?? null,
       personas: ctx.receta ? ctx.personas : null,
       ingredientes: ctx.ingredientes,
       noTiene: ctx.excluidos,
-      pendiente: ctx.pendiente,
+      pendiente: ctx.pendiente
+        ? { tipo: ctx.pendiente.tipo, ingrediente: ctx.pendiente.ingrediente ?? null, sugerencias: ctx.pendiente.sugerencias ?? [] }
+        : null,
       detalle: ctx.receta
         ? {
             minutos: ctx.receta.minutos,
@@ -713,11 +703,12 @@ export default function ChatbotScreen() {
   }
 
   function mostrarSugerencias(ingrediente: string, sugerencias: string[], porVoz: boolean) {
-    ctx.pendiente = { tipo: 'elegir_sustituto', ingrediente, sugerencias, desde: Date.now(), turnos: 0 };
-    decir(
+    ctx.pendiente = nuevoTema('sustituto_de', { ingrediente, sugerencias });
+    decirPregunta(
       `En lugar de ${ingrediente} puedes usar ${unir(sugerencias)}. ¿Con cuál lo cambio?`,
       { resumen: `Sugerí ${unir(sugerencias)} en lugar de ${ingrediente}.` },
-      porVoz
+      porVoz,
+      `Toca un chip, por ejemplo "${sugerencias[0]}", o escribe otro ingrediente.`
     );
     const colores = [colors.magic, colors.accent, colors.primaryLight];
     setChips([
@@ -726,7 +717,7 @@ export default function ChatbotScreen() {
         color: colores[i % 3],
         alTocar: () => enviar(s),
       })),
-      { texto: textoChip('Quitarlo sin reemplazo'), color: colors.primaryLight, alTocar: () => enviar('Quitarlo sin reemplazo') },
+      { texto: 'Quitarlo', color: colors.primaryLight, alTocar: () => enviar('Quitarlo') },
     ]);
   }
 
@@ -741,11 +732,11 @@ export default function ChatbotScreen() {
       }
     }
     if (sugerencias.length === 0) {
-      ctx.pendiente = nuevoTema('elegir_sustituto', { ingrediente });
+      ctx.pendiente = nuevoTema('sustituto_de', { ingrediente });
       decir('No tengo una sugerencia segura para ese ingrediente. Dime con qué lo quieres reemplazar.', {}, porVoz);
       setChips([
-        { texto: textoChip('Quitarlo sin reemplazo'), color: colors.accent, alTocar: () => enviar('Quitarlo sin reemplazo') },
-        { texto: textoChip('Otra receta'), color: colors.primaryLight, alTocar: () => enviar('Otra receta', false, true) },
+        { texto: 'Quitarlo', color: colors.accent, alTocar: () => enviar('Quitarlo') },
+        { texto: textoChip('Otra receta'), color: colors.primaryLight, alTocar: () => enviar('Otra receta') },
       ]);
       return;
     }
@@ -779,7 +770,7 @@ export default function ChatbotScreen() {
       const colores = [colors.magic, colors.accent, colors.primaryLight];
       setChips([
         ...previas.map((s, i) => ({ texto: textoChip(s), color: colores[i % 3], alTocar: () => enviar(s) })),
-        { texto: textoChip('Quitarlo sin reemplazo'), color: colors.accent, alTocar: () => enviar('Quitarlo sin reemplazo') },
+        { texto: 'Quitarlo', color: colors.accent, alTocar: () => enviar('Quitarlo') },
       ]);
       return true;
     }
@@ -787,38 +778,44 @@ export default function ChatbotScreen() {
     return true;
   }
 
+  function decirPregunta(t: string, extra: Partial<Mensaje>, porVoz: boolean, ejemplo: string) {
+    const texto = esMismaPregunta(ctx.ultimaPregunta, t) ? reformular(t, ejemplo) : t;
+    ctx.ultimaPregunta = texto;
+    decir(texto, extra, porVoz);
+  }
+
   function preguntarQuitarOSustituir(ingrediente: string, porVoz: boolean) {
-    ctx.pendiente = nuevoTema('elegir_sustituto', { ingrediente });
-    decir(`¿Lo quito sin reemplazo o quieres que te sugiera un sustituto de ${ingrediente}?`, { resumen: `¿Sustituyo ${ingrediente} o lo quito?` }, porVoz);
+    ctx.pendiente = nuevoTema('sustituto_de', { ingrediente });
+    decirPregunta(
+      `¿Lo quito o lo sustituyo por otro? Elige una opción para ${ingrediente}.`,
+      { resumen: `¿Quito o sustituyo ${ingrediente}?` },
+      porVoz,
+      `Toca "Sugerir sustituto", "Quitarlo" o dime qué tienes, por ejemplo "clavo de olor".`
+    );
     setChips([
-      { texto: textoChip('Sugiéreme un sustituto'), color: colors.magic, alTocar: () => enviar('Sugiéreme un sustituto') },
-      { texto: textoChip('Quitarlo sin reemplazo'), color: colors.accent, alTocar: () => enviar('Quitarlo sin reemplazo') },
-      { texto: textoChip('Otra receta'), color: colors.primaryLight, alTocar: () => enviar('Otra receta', false, true) },
+      { texto: 'Sugerir sustituto', color: colors.magic, alTocar: () => enviar('Sugerir sustituto') },
+      { texto: 'Quitarlo', color: colors.accent, alTocar: () => enviar('Quitarlo') },
+      { texto: 'Tengo otro', color: colors.primaryLight, alTocar: () => enviar('Tengo otro') },
     ]);
   }
 
-  /** Procesa lo que dijo el usuario. `yaMostrado`: el mensaje del usuario ya está en pantalla (botones). */
-  async function enviar(contenido: string, esPorVozArg?: boolean, yaMostradoArg?: boolean) {
-    let esPorVoz = esPorVozArg ?? false;
-    let yaMostrado = yaMostradoArg ?? false;
+  /** Procesa lo que dijo el usuario. Los chips también pasan por aquí para que su mensaje se vea en el chat. */
+  async function enviar(contenido: string, esPorVoz = false) {
     const limpio = contenido.trim();
     if (!limpio || cargando) return;
 
-    if (!yaMostrado) agregar({ esUsuario: true, texto: limpio });
+    agregar({ esUsuario: true, texto: limpio });
     setTexto('');
     setChips([]);
     setCargando(true);
 
     try {
-      // Caducidad: más de 5 minutos o más de 4 mensajes sin cerrar el tema.
       if (ctx.pendiente) {
-        if (Date.now() - ctx.pendiente.desde > 5 * 60 * 1000 || ctx.pendiente.turnos >= 4) ctx.pendiente = null;
+        if (pendienteCaduco(ctx.pendiente)) ctx.pendiente = null;
         else ctx.pendiente.turnos += 1;
       }
-      // Un "quiero un postre" (u otro pedido nuevo) no responde a "¿qué ingrediente cambias?".
       if (ctx.pendiente && RE_TEMA_NUEVO.test(limpio)) ctx.pendiente = null;
 
-      // 1) Casos claros, sin esperar al servidor del chatbot.
       if (/^deshacer( el)? cambio/i.test(limpio) && ctx.cambios.length) {
         if (ctx.receta) {
           ctx.receta.detalle = ctx.detalleOriginal.map((d) => ({ ...d, ingrediente: { ...d.ingrediente } }));
@@ -832,25 +829,53 @@ export default function ChatbotScreen() {
       if (RE_LISTA.test(limpio)) return await enviarALaLista(esPorVoz);
       if (RE_OTRA.test(limpio) && ctx.receta) {
         ctx.pendiente = null;
+        ctx.ultimaPregunta = null;
         return await proponer(esPorVoz);
       }
-      const pers = limpio.match(RE_PORCIONES);
-      if (pers && ctx.receta) return ajustarPorciones(Number(pers[1]), esPorVoz);
+      const pers = extraerPorciones(limpio);
+      if (pers && ctx.receta && (ctx.pendiente?.tipo === 'porciones' || RE_PORCIONES.test(limpio))) {
+        return ajustarPorciones(pers, esPorVoz);
+      }
 
-      // "sí" / "ok" / "ideas" sueltos, sin tema pendiente: no disparan sustitutos.
-      if (!ctx.pendiente && (/^(s[ií]|ok+|okay|dale|claro)([.!¡?¿\s]|$)/i.test(limpio) || RE_IDEAS_SUELTAS.test(limpio))) {
+      if (!ctx.pendiente && esPedidoIdeas(limpio) && !ctx.receta) {
+        ctx.pendiente = nuevoTema('ingredientes_nevera');
+        decirPregunta('Cuéntame qué tienes en la nevera.', {}, esPorVoz, 'Por ejemplo: "vainilla, azúcar y clavo de olor".');
+        setChips(chipsIniciales());
+        return;
+      }
+      if (!ctx.pendiente && (esAfirmacion(limpio) || /^ideas?$/i.test(limpio))) {
         decir('¿Sobre qué quieres que te ayude?', {}, esPorVoz);
         setChips(ctx.receta ? chipsDeReceta() : chipsIniciales());
         return;
       }
 
-      const pideIdeas = RE_IDEAS.test(limpio) || RE_AFIRMA.test(limpio);
-      const pideQuitar = RE_NIEGA.test(limpio) || RE_NIEGA_CORTA.test(limpio);
+      const respuesta = interpretarRespuestaPendiente(ctx.pendiente, limpio);
 
-      // 1-pendiente) El usuario está a mitad de cambiar un ingrediente: no se llama a la IA ni se busca otra receta.
-      if (ctx.pendiente?.tipo === 'elegir_ingrediente') {
-        if (pideIdeas) {
-          decir('Primero dime qué ingrediente quieres cambiar.', {}, esPorVoz);
+      if (respuesta?.clase === 'caduco') ctx.pendiente = null;
+
+      if (ctx.pendiente?.tipo === 'porciones') {
+        if (respuesta?.clase === 'numero') return ajustarPorciones(respuesta.valor, esPorVoz);
+        decirPregunta('¿Para cuántas personas la quieres?', {}, esPorVoz, 'Por ejemplo: "para 4".');
+        return;
+      }
+
+      if (ctx.pendiente?.tipo === 'ingredientes_nevera') {
+        const ing = ingredientesDe(limpio, catalogoActual(), true);
+        if (ing.length > 0) {
+          ctx.ingredientes = ing;
+          ctx.excluidos = ctx.excluidos.filter((e) => !ing.some((i) => mismoIngrediente(e, i)));
+          ctx.mostradas.clear();
+          ctx.pendiente = null;
+          return await proponer(esPorVoz);
+        }
+        decirPregunta('Cuéntame qué tienes en la nevera.', {}, esPorVoz, 'Por ejemplo: "pollo, arroz y zanahoria".');
+        setChips(chipsIniciales());
+        return;
+      }
+
+      if (ctx.pendiente?.tipo === 'ingrediente_a_cambiar') {
+        if (respuesta?.clase === 'ideas' || respuesta?.clase === 'afirmar') {
+          decirPregunta('Primero dime qué ingrediente quieres cambiar.', {}, esPorVoz, 'Por ejemplo, escribe "canela" o toca uno de los chips.');
           setChips(chipsDeIngredientesReceta());
           return;
         }
@@ -871,8 +896,13 @@ export default function ChatbotScreen() {
         }
         ctx.pendiente = null;
         if (ctx.receta) {
-          decir(`**${ctx.receta.nombre}** no lleva ${quitarArticulos(limpio) || 'eso'}. ¿Cuál quieres cambiar?`, {}, esPorVoz);
-          ctx.pendiente = nuevoTema('elegir_ingrediente');
+          decirPregunta(
+            `**${ctx.receta.nombre}** no lleva ${quitarArticulos(limpio) || 'eso'}. ¿Cuál quieres cambiar?`,
+            {},
+            esPorVoz,
+            `Toca uno de los ingredientes de la receta, por ejemplo el primero de la fila.`
+          );
+          ctx.pendiente = nuevoTema('ingrediente_a_cambiar');
           setChips(chipsDeIngredientesReceta());
         } else {
           decir('Primero elige una receta y luego cambiamos un ingrediente.', {}, esPorVoz);
@@ -880,42 +910,70 @@ export default function ChatbotScreen() {
         return;
       }
 
-      if (ctx.pendiente?.tipo === 'elegir_sustituto' && ctx.pendiente.ingrediente) {
+      if (ctx.pendiente?.tipo === 'sustituto_de' && ctx.pendiente.ingrediente) {
         const ing = ctx.pendiente.ingrediente;
-        if (pideQuitar) {
+        const ya = ctx.pendiente.sugerencias ?? [];
+        if (respuesta?.clase === 'negar') {
           sustituirEnReceta([ing], [], esPorVoz);
           return;
         }
-        if (pideIdeas) {
+        if (respuesta?.clase === 'otro') {
+          decirPregunta(`Dime qué tienes en lugar de ${ing}.`, {}, esPorVoz, `Por ejemplo: "clavo de olor" o "vainilla".`);
+          return;
+        }
+        if (respuesta?.clase === 'afirmar') {
+          if (ya.length > 0) {
+            sustituirEnReceta([ing], [ya[0]], esPorVoz);
+            return;
+          }
+          await ofrecerSustitutos(ing, esPorVoz);
+          return;
+        }
+        if (respuesta?.clase === 'ideas') {
+          if (ya.length > 0) {
+            decirPregunta(
+              `Toca una de las opciones para reemplazar ${ing}.`,
+              {},
+              esPorVoz,
+              `Por ejemplo, escribe "${ya[0]}" o toca el chip.`
+            );
+            setChips([
+              ...ya.map((s, i) => ({ texto: textoChip(s), color: [colors.magic, colors.accent, colors.primaryLight][i % 3], alTocar: () => enviar(s) })),
+              { texto: 'Quitarlo', color: colors.accent, alTocar: () => enviar('Quitarlo') },
+            ]);
+            return;
+          }
           await ofrecerSustitutos(ing, esPorVoz);
           return;
         }
         if (aplicarSustitutosDichos(limpio, esPorVoz)) return;
-        decir(`Dime con qué reemplazo ${ing} (por ejemplo: vainilla) o pide ideas y te sugiero opciones.`, {}, esPorVoz);
-        const previas = ctx.pendiente.sugerencias ?? [];
-        const colores = [colors.magic, colors.accent, colors.primaryLight];
+        decirPregunta(
+          `Dime con qué reemplazo ${ing}.`,
+          {},
+          esPorVoz,
+          `Por ejemplo: "clavo de olor", o toca "Sugerir sustituto".`
+        );
         setChips([
-          ...previas.map((s, i) => ({ texto: textoChip(s), color: colores[i % 3], alTocar: () => enviar(s) })),
-          { texto: textoChip('Sugiéreme un sustituto'), color: colors.magic, alTocar: () => enviar('Sugiéreme un sustituto') },
-          { texto: textoChip('Quitarlo sin reemplazo'), color: colors.accent, alTocar: () => enviar('Quitarlo sin reemplazo') },
+          ...ya.map((s, i) => ({ texto: textoChip(s), color: [colors.magic, colors.accent, colors.primaryLight][i % 3], alTocar: () => enviar(s) })),
+          { texto: 'Sugerir sustituto', color: colors.magic, alTocar: () => enviar('Sugerir sustituto') },
+          { texto: 'Quitarlo', color: colors.accent, alTocar: () => enviar('Quitarlo') },
         ]);
         return;
       }
 
-      // Receta en pantalla y habla de cambiar/sustituir/ideas: nunca "cuéntame qué tienes en la nevera".
       if (ctx.receta && RE_HABLA_CAMBIO.test(limpio) && !/^\s*(hola,?\s*)?(solo\s+)?(tengo|me quedan|me sobran|hay)\b/i.test(limpio)) {
         const mencionado = resolverIngredienteDeReceta(limpio) ?? ctx.pendiente?.ingrediente;
         if (mencionado) {
-          if (pideIdeas || RE_IDEAS.test(limpio)) {
-            ctx.pendiente = nuevoTema('elegir_sustituto', { ingrediente: mencionado });
+          if (esPedidoIdeas(limpio)) {
+            ctx.pendiente = nuevoTema('sustituto_de', { ingrediente: mencionado });
             await ofrecerSustitutos(mencionado, esPorVoz);
             return;
           }
           preguntarQuitarOSustituir(mencionado, esPorVoz);
           return;
         }
-        ctx.pendiente = nuevoTema('elegir_ingrediente');
-        decir('Claro. ¿Qué ingrediente quieres cambiar?', {}, esPorVoz);
+        ctx.pendiente = nuevoTema('ingrediente_a_cambiar');
+        decirPregunta('Claro. ¿Qué ingrediente quieres cambiar?', {}, esPorVoz, 'Toca un chip de la receta o escribe el nombre, por ejemplo "canela".');
         setChips(chipsDeIngredientesReceta());
         return;
       }
@@ -944,7 +1002,7 @@ export default function ChatbotScreen() {
             await ofrecerSustitutos(mencionado, esPorVoz, false);
             return;
           }
-          ctx.pendiente = nuevoTema('elegir_ingrediente');
+          ctx.pendiente = nuevoTema('ingrediente_a_cambiar');
           decir('Claro. ¿Qué ingrediente quieres cambiar?', {}, esPorVoz);
           setChips(chipsDeIngredientesReceta());
           return;
@@ -961,12 +1019,13 @@ export default function ChatbotScreen() {
           setChips(chipsDeReceta());
           return;
         }
-        decir('Ahora mismo no puedo pensar muy bien. Dime tus ingredientes así: "tengo pollo, arroz y zanahoria" y te busco una receta.', {}, esPorVoz);
+        ctx.pendiente = nuevoTema('ingredientes_nevera');
+        decirPregunta('Ahora mismo no puedo pensar muy bien. Dime tus ingredientes así: "tengo pollo, arroz y zanahoria" y te busco una receta.', {}, esPorVoz, 'Por ejemplo: "pollo, arroz y zanahoria".');
         return;
       }
 
       // Si hay tema pendiente y el modelo se fue a buscar receta, es un reemplazo, no una receta nueva.
-      if (ctx.pendiente?.tipo === 'elegir_sustituto' && ctx.pendiente.ingrediente && a.accion === 'buscar_receta') {
+      if (ctx.pendiente?.tipo === 'sustituto_de' && ctx.pendiente.ingrediente && a.accion === 'buscar_receta') {
         a.accion = 'cambiar_ingrediente';
         a.excluir = a.excluir.length ? a.excluir : [ctx.pendiente.ingrediente];
       }
@@ -997,7 +1056,7 @@ export default function ChatbotScreen() {
           const bruto = a.ingredientes.length ? a.ingredientes : a.sugerencias;
           const sugerencias = filtrarSugerencias(bruto);
           if (!ing) {
-            ctx.pendiente = nuevoTema('elegir_ingrediente');
+            ctx.pendiente = nuevoTema('ingrediente_a_cambiar');
             decir('Claro. ¿Qué ingrediente quieres cambiar?', {}, esPorVoz);
             setChips(chipsDeIngredientesReceta());
             return;
@@ -1042,7 +1101,8 @@ export default function ChatbotScreen() {
               setChips(chipsDeReceta());
               return;
             }
-            decir('Cuéntame qué ingredientes sí tienes y te busco una receta.', {}, esPorVoz);
+            ctx.pendiente = nuevoTema('ingredientes_nevera');
+            decirPregunta('Cuéntame qué ingredientes sí tienes y te busco una receta.', {}, esPorVoz, 'Por ejemplo: "pollo, arroz y zanahoria".');
             setChips(chipsIniciales());
             return;
           }
@@ -1050,14 +1110,16 @@ export default function ChatbotScreen() {
         }
         case 'porciones':
           if (a.porciones) return ajustarPorciones(a.porciones, esPorVoz);
-          decir('¿Para cuántas personas la quieres?', {}, esPorVoz);
+          ctx.pendiente = nuevoTema('porciones');
+          decirPregunta('¿Para cuántas personas la quieres?', {}, esPorVoz, 'Por ejemplo: "para 4".');
           return;
         case 'enviar_lista':
           return await enviarALaLista(esPorVoz);
         default: {
-          const fallback = ctx.receta || ctx.pendiente
+          const fallback = ctx.receta
             ? 'Dime si quieres cambiar un ingrediente, ver otra receta o enviar esto a tu lista.'
             : 'Cuéntame qué ingredientes tienes y te armo una receta.';
+          if (!ctx.receta && !ctx.pendiente) ctx.pendiente = nuevoTema('ingredientes_nevera');
           decir(a.texto || fallback, {}, esPorVoz);
           if (ctx.receta) setChips(chipsDeReceta());
           else setChips(chipsIniciales());
