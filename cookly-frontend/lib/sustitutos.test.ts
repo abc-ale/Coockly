@@ -58,6 +58,7 @@ test('una receta dulce no recibe sustitutos salados (arroz → papa)', () => {
   const s = sugerirSustitutos('arroz', [], [], { nombre: 'Arroz con leche' });
   assert.ok(!s.some((x) => x.toLowerCase() === 'papa'));
   assert.ok(esRecetaDulce('Arroz con leche') === true);
+  assert.ok(esRecetaDulce('Seco de pollo') === false);
 });
 
 test('leche en un postre sugiere lácteos, no caldo', () => {

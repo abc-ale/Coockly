@@ -1,7 +1,7 @@
 // lib/chatbot/recetas.ts
 // Cómo elegir una receta y un cache corto de GET /recetas/{id}.
 import { api } from '../api';
-import { claveIng } from '../sustitutos';
+import { claveIng, esRecetaDulce } from '../sustitutos';
 
 /** Cosas de casa: no se listan como faltantes, salvo que la persona las haya nombrado. */
 export const DESPENSA = new Set(['sal', 'pimienta', 'aceite', 'agua', 'azucar']);
@@ -64,7 +64,31 @@ export function compararCandidatas(a: PuntosCandidata, b: PuntosCandidata): numb
   return b.usados - a.usados || a.faltaImp - b.faltaImp || b.coincidencia - a.coincidencia;
 }
 
-/** Usa todo lo que dijo la persona y no le faltan más de 2 ingredientes importantes. */
+/** Válida si usa todo lo que la persona nombró, aunque falten otros ingredientes. */
 export function coincidenciaBuena(puntos: PuntosCandidata): boolean {
-  return puntos.noUsa === 0 && puntos.faltaImp <= 2;
+  return puntos.noUsa === 0;
+}
+
+const ING_DULCES = ['vainilla', 'canela', 'chocolate', 'cacao', 'clavo de olor', 'nuez moscada', 'leche condensada'];
+const ING_SALADOS = ['pollo', 'carne', 'res', 'cerdo', 'pescado', 'lomo', 'aji amarillo', 'carne de res'];
+
+/** true = busca postre, false = plato de fondo, null = no se sabe. */
+export function intencionDulce(dichos: string[], pedido = ''): boolean | null {
+  const t = pedido.toLowerCase();
+  if (/\b(postre|dulce|torta|flan|mazamorra|brownie|helado)\b/i.test(t)) return true;
+  if (/\b(qu[eé] cocino|cocinar|almuerzo|cena|plato de fondo)\b/i.test(t)) return false;
+  const hayD = ING_DULCES.some((x) => dichosNombro(x, dichos));
+  const hayS = ING_SALADOS.some((x) => dichosNombro(x, dichos));
+  if (hayS && !hayD) return false;
+  if (hayD && !hayS) return true;
+  if (hayS) return false;
+  return null;
+}
+
+/** ¿Esta receta encaja con postre o con plato salado? Si no se sabe, se deja pasar. */
+export function encajaIntencion(nombre: string, etiquetas: string[], quiereDulce: boolean | null): boolean {
+  if (quiereDulce === null) return true;
+  const dulce = esRecetaDulce(nombre, etiquetas);
+  if (dulce === null) return true;
+  return quiereDulce === dulce;
 }

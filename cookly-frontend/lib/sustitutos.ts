@@ -144,7 +144,7 @@ export const SUSTITUTOS: Record<string, EntradaSustituto> = {
 };
 
 const RE_DULCE = /postre|dulce|arroz con leche|mazamorra|flan|torta|pastel|galleta|helado|brownie|keke|cake|suspiro|picarone|alfajor|chocolate|churro|bud[ií]n|king kong|tejas?|manjar/i;
-const RE_SALADO = /saltado|ceviche|lomo|sopa|estofado|guiso|aji de gallina|causa|tacu|seco |parrilla|chicharr[oó]n|anticucho|escabeche|chupe|aguadito|caucau|carapulcra/i;
+const RE_SALADO = /saltado|ceviche|lomo|sopa|estofado|guiso|aji de gallina|causa|tacu|seco |arroz con pollo|parrilla|chicharr[oó]n|anticucho|escabeche|chupe|aguadito|caucau|carapulcra/i;
 
 /** true = postre, false = plato de fondo, null = no se sabe. */
 export function esRecetaDulce(nombre?: string, etiquetas: string[] = []): boolean | null {

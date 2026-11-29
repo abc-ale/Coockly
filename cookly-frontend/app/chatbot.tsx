@@ -6,7 +6,7 @@
 // El servidor del chatbot (Groq) solo entiende lo que dices; la receta y las cantidades salen de la base de datos de Cookly.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, TextInput, StyleSheet, FlatList, Pressable, KeyboardAvoidingView, Platform, Animated, Alert,
+  View, Text, TextInput, StyleSheet, FlatList, Pressable, KeyboardAvoidingView, Platform, ScrollView, Animated, Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -30,7 +30,7 @@ import {
   cargarCatalogoIngredientes, catalogoEnMemoria, idDeCatalogo, ingredientesDe, quitarArticulos,
 } from '../lib/chatbot/ingredientes';
 import {
-  coincidenciaBuena, compararCandidatas, DESPENSA, detalleReceta, faltantesVisibles, puntuarCandidata,
+  coincidenciaBuena, compararCandidatas, DESPENSA, detalleReceta, encajaIntencion, faltantesVisibles, intencionDulce, puntuarCandidata,
 } from '../lib/chatbot/recetas';
 import { idiomaVoz } from '../lib/chatbot/voz';
 import { guardarSesionChat, leerSesionChat, limpiarSesionChat } from '../lib/chatbot/sesion';
@@ -108,6 +108,7 @@ type CtxChef = {
   ultimaPregunta: null | string;
   propuestaDebil: null | { r: Recomendacion; det: any; usados: string[] };
   avisoSoloChat: boolean;
+  buscaDulce: boolean | null;
 };
 
 function ctxVacio(): CtxChef {
@@ -126,6 +127,7 @@ function ctxVacio(): CtxChef {
     ultimaPregunta: null,
     propuestaDebil: null,
     avisoSoloChat: false,
+    buscaDulce: null,
   };
 }
 
@@ -296,6 +298,7 @@ export default function ChatbotScreen() {
       mostradas: new Set<number>(Array.isArray(s.mostradas) ? s.mostradas : []),
       ingredientes: Array.isArray(s.ingredientes) ? s.ingredientes : [],
       excluidos: Array.isArray(s.excluidos) ? s.excluidos : [],
+      buscaDulce: typeof s.buscaDulce === 'boolean' ? s.buscaDulce : null,
     };
   })()).current;
 
@@ -396,14 +399,20 @@ export default function ChatbotScreen() {
 
   /** Botones que aparecen debajo, según en qué punto va la conversación. */
   const chipsDeReceta = (): Chip[] => [
-    { texto: 'Otra receta', color: colors.magic, mensaje: 'Otra receta' },
-    { texto: 'Cambiar un ingrediente', color: colors.accent, mensaje: 'Cambiar un ingrediente' },
-    { texto: 'Enviar a la lista', color: colors.primaryLight, mensaje: 'Envía los ingredientes a mi lista' },
+    { texto: textoChip('Otra receta'), color: colors.magic, mensaje: 'Otra receta' },
+    { texto: textoChip('Cambiar un ingrediente'), color: colors.accent, mensaje: 'Cambiar un ingrediente' },
+    { texto: textoChip('Enviar a la lista'), color: colors.primaryLight, mensaje: 'Envía los ingredientes a mi lista' },
   ];
 
   function textoChip(t: string): string {
     const s = (t ?? '').trim();
     return s.length <= MAX_CHIP ? s : `${s.slice(0, MAX_CHIP - 1).trimEnd()}…`;
+  }
+
+  /** Recuerda si busca postre o plato de fondo, según lo que acaba de decir. */
+  function recordarBuscaDulce(ing: string[], pedido = '') {
+    const inf = intencionDulce(ing, pedido);
+    if (inf !== null) ctx.buscaDulce = inf;
   }
 
   const chipsTrasCambio = (): Chip[] => [
@@ -417,9 +426,9 @@ export default function ChatbotScreen() {
 
   function chipsCoincidenciaDebil(): Chip[] {
     return [
-      { texto: 'Ver igual', color: colors.magic, mensaje: 'Ver igual' },
-      { texto: 'Quitar un ingrediente', color: colors.accent, mensaje: 'Quitar un ingrediente' },
-      { texto: 'Buscar con menos', color: colors.primaryLight, mensaje: 'Buscar con menos' },
+      { texto: textoChip('Ver igual'), color: colors.magic, mensaje: 'Ver igual' },
+      { texto: textoChip('Quitar un ingrediente'), color: colors.accent, mensaje: 'Quitar un ingrediente' },
+      { texto: textoChip('Buscar con menos'), color: colors.primaryLight, mensaje: 'Buscar con menos' },
     ];
   }
 
@@ -530,6 +539,11 @@ export default function ChatbotScreen() {
         }
 
         const quiere = Array.from(new Set(ctx.ingredientes.map((i) => i.trim().toLowerCase()).filter(Boolean)));
+        const quiereDulce = ctx.buscaDulce ?? intencionDulce(quiere);
+        ctx.buscaDulce = quiereDulce;
+        // Primero las del tipo pedido (salado vs postre); el resto queda como último recurso.
+        const preferidas = candidatas.filter((r) => encajaIntencion(r.nombre, [], quiereDulce));
+        const resto = candidatas.filter((r) => !encajaIntencion(r.nombre, [], quiereDulce));
 
         const mirar = async (lista: Recomendacion[]) => {
           const out: { r: Recomendacion; det: any; usados: string[]; puntos: ReturnType<typeof puntuarCandidata> }[] = [];
@@ -538,6 +552,10 @@ export default function ChatbotScreen() {
               lista.slice(i, i + 3).map(async (r) => {
                 try {
                   const det = await detalleReceta(r.id);
+                  const etiq = Array.isArray(det.etiquetas)
+                    ? det.etiquetas.map((e: { nombre?: string } | string) => (typeof e === 'string' ? e : e.nombre ?? '')).filter(Boolean)
+                    : [];
+                  if (!encajaIntencion(det.nombre, etiq, quiereDulce)) return null;
                   if (ctx.excluidos.some((ex) => recetaUsa(det.detallesIngredientes ?? [], ex))) return null;
                   const usados = quiere.filter((q) => recetaUsa(det.detallesIngredientes ?? [], q));
                   if (usados.length === 0) return null;
@@ -555,10 +573,35 @@ export default function ChatbotScreen() {
           return out.sort((p, q) => compararCandidatas(p.puntos, q.puntos));
         };
 
-        let validas = await mirar(candidatas.slice(0, 6));
-        if ((!validas[0] || !coincidenciaBuena(validas[0].puntos)) && candidatas.length > 6) {
-          const mas = await mirar(candidatas.slice(6, 18));
+        let validas = await mirar(preferidas.slice(0, 6));
+        if ((!validas[0] || !coincidenciaBuena(validas[0].puntos)) && preferidas.length > 6) {
+          const mas = await mirar(preferidas.slice(6, 18));
           validas = [...validas, ...mas].sort((p, q) => compararCandidatas(p.puntos, q.puntos));
+        }
+
+        if (validas.length === 0 && resto.length > 0 && quiereDulce === false) {
+          decir(
+            `No encontré un plato de fondo con ${unir(quiere)}. ¿Quieres que te muestre un postre con esos ingredientes?`,
+            { resumen: 'No hay plato salado; ofrezco postre.' },
+            porVoz
+          );
+          setChips([
+            { texto: textoChip('Sí, un postre'), color: colors.magic, mensaje: 'Sí, un postre' },
+            { texto: textoChip('No, otra cosa'), color: colors.accent, mensaje: 'No, busco otra cosa' },
+          ]);
+          return;
+        }
+        if (validas.length === 0 && resto.length > 0 && quiereDulce === true) {
+          decir(
+            `No encontré un postre con ${unir(quiere)}. ¿Quieres que te muestre un plato de fondo?`,
+            { resumen: 'No hay postre; ofrezco plato salado.' },
+            porVoz
+          );
+          setChips([
+            { texto: textoChip('Sí, plato salado'), color: colors.magic, mensaje: 'Sí, plato salado' },
+            { texto: textoChip('No, otra cosa'), color: colors.accent, mensaje: 'No, busco otra cosa' },
+          ]);
+          return;
         }
 
         if (validas.length === 0) {
@@ -741,8 +784,8 @@ export default function ChatbotScreen() {
           lista: { id: lista.id, nombre: r.nombre, personas: ctx.personas },
         });
         setChips([
-          { texto: 'Ver mi lista', color: colors.magic, irA: `/lista-compra/${lista.id}` },
-          { texto: 'Otra receta', color: colors.accent, mensaje: 'Otra receta' },
+          { texto: textoChip('Ver mi lista'), color: colors.magic, irA: `/lista-compra/${lista.id}` },
+          { texto: textoChip('Otra receta'), color: colors.accent, mensaje: 'Otra receta' },
         ]);
       } catch {
         decir('No pude enviar los ingredientes a tu lista. Inténtalo de nuevo en un momento.', {}, porVoz);
@@ -816,7 +859,7 @@ export default function ChatbotScreen() {
         color: colores[i % 3],
         mensaje: s,
       })),
-      { texto: 'Quitarlo', color: colors.primaryLight, mensaje: 'Quitarlo' },
+      { texto: textoChip('Quitarlo'), color: colors.primaryLight, mensaje: 'Quitarlo' },
     ]);
   }
 
@@ -834,7 +877,7 @@ export default function ChatbotScreen() {
       ctx.pendiente = nuevoTema('sustituto_de', { ingrediente });
       decir('No tengo una sugerencia segura para ese ingrediente. Dime con qué lo quieres reemplazar.', {}, porVoz);
       setChips([
-        { texto: 'Quitarlo', color: colors.accent, mensaje: 'Quitarlo' },
+        { texto: textoChip('Quitarlo'), color: colors.accent, mensaje: 'Quitarlo' },
         { texto: textoChip('Otra receta'), color: colors.primaryLight, mensaje: 'Otra receta' },
       ]);
       return;
@@ -869,7 +912,7 @@ export default function ChatbotScreen() {
       const colores = [colors.magic, colors.accent, colors.primaryLight];
       setChips([
         ...previas.map((s, i) => ({ texto: textoChip(s), color: colores[i % 3], mensaje: s })),
-        { texto: 'Quitarlo', color: colors.accent, mensaje: 'Quitarlo' },
+        { texto: textoChip('Quitarlo'), color: colors.accent, mensaje: 'Quitarlo' },
       ]);
       return true;
     }
@@ -892,9 +935,9 @@ export default function ChatbotScreen() {
       `Toca "Sugerir sustituto", "Quitarlo" o dime qué tienes, por ejemplo "clavo de olor".`
     );
     setChips([
-      { texto: 'Sugerir sustituto', color: colors.magic, mensaje: 'Sugerir sustituto' },
-      { texto: 'Quitarlo', color: colors.accent, mensaje: 'Quitarlo' },
-      { texto: 'Tengo otro', color: colors.primaryLight, mensaje: 'Tengo otro' },
+      { texto: textoChip('Sugerir sustituto'), color: colors.magic, mensaje: 'Sugerir sustituto' },
+      { texto: textoChip('Quitarlo'), color: colors.accent, mensaje: 'Quitarlo' },
+      { texto: textoChip('Tengo otro'), color: colors.primaryLight, mensaje: 'Tengo otro' },
     ]);
   }
 
@@ -915,6 +958,26 @@ export default function ChatbotScreen() {
         else ctx.pendiente.turnos += 1;
       }
       if (ctx.pendiente && RE_TEMA_NUEVO.test(limpio)) ctx.pendiente = null;
+      recordarBuscaDulce(ctx.ingredientes, limpio);
+
+      if (/^s[ií],?\s*un postre$/i.test(limpio)) {
+        ctx.buscaDulce = true;
+        ctx.pendiente = null;
+        ctx.mostradas.clear();
+        return await proponer(esPorVoz);
+      }
+      if (/^s[ií],?\s*(un )?plato salado$/i.test(limpio)) {
+        ctx.buscaDulce = false;
+        ctx.pendiente = null;
+        ctx.mostradas.clear();
+        return await proponer(esPorVoz);
+      }
+      if (/^no,?\s*(busco )?otra cosa$/i.test(limpio) && !ctx.receta) {
+        ctx.pendiente = nuevoTema('ingredientes_nevera');
+        decir('Dime qué otros ingredientes tienes y busco de nuevo.', {}, esPorVoz);
+        setChips(chipsIniciales());
+        return;
+      }
 
       if (/^deshacer( el)? cambio/i.test(limpio) && ctx.cambios.length) {
         if (ctx.receta) {
@@ -998,6 +1061,7 @@ export default function ChatbotScreen() {
         const ing = ingredientesDe(limpio, catalogoActual(), true);
         if (ing.length > 0) {
           ctx.ingredientes = ing;
+          recordarBuscaDulce(ing, limpio);
           ctx.excluidos = ctx.excluidos.filter((e) => !ing.some((i) => mismoIngrediente(e, i)));
           ctx.mostradas.clear();
           ctx.pendiente = null;
@@ -1074,7 +1138,7 @@ export default function ChatbotScreen() {
             );
             setChips([
               ...ya.map((s, i) => ({ texto: textoChip(s), color: [colors.magic, colors.accent, colors.primaryLight][i % 3], mensaje: s })),
-              { texto: 'Quitarlo', color: colors.accent, mensaje: 'Quitarlo' },
+              { texto: textoChip('Quitarlo'), color: colors.accent, mensaje: 'Quitarlo' },
             ]);
             return;
           }
@@ -1090,8 +1154,8 @@ export default function ChatbotScreen() {
         );
         setChips([
           ...ya.map((s, i) => ({ texto: textoChip(s), color: [colors.magic, colors.accent, colors.primaryLight][i % 3], mensaje: s })),
-          { texto: 'Sugerir sustituto', color: colors.magic, mensaje: 'Sugerir sustituto' },
-          { texto: 'Quitarlo', color: colors.accent, mensaje: 'Quitarlo' },
+          { texto: textoChip('Sugerir sustituto'), color: colors.magic, mensaje: 'Sugerir sustituto' },
+          { texto: textoChip('Quitarlo'), color: colors.accent, mensaje: 'Quitarlo' },
         ]);
         return;
       }
@@ -1118,6 +1182,7 @@ export default function ChatbotScreen() {
         const ing = ingredientesDe(limpio, catalogoActual());
         if (ing.length > 0) {
           ctx.ingredientes = ing;
+          recordarBuscaDulce(ing, limpio);
           ctx.excluidos = ctx.excluidos.filter((e) => !ing.some((i) => mismoIngrediente(e, i)));
           ctx.mostradas.clear();
           ctx.pendiente = null;
@@ -1153,6 +1218,7 @@ export default function ChatbotScreen() {
         const ing = ingredientesDe(limpio, catalogoActual());
         if (ing.length > 0) {
           ctx.ingredientes = ing;
+          recordarBuscaDulce(ing, limpio);
           ctx.mostradas.clear();
           ctx.pendiente = null;
           return await proponer(esPorVoz);
@@ -1178,6 +1244,7 @@ export default function ChatbotScreen() {
         const ing = ingredientesDe(limpio, catalogoActual());
         if (ing.length > 0) {
           ctx.ingredientes = ing;
+          recordarBuscaDulce(ing, limpio);
           ctx.mostradas.clear();
           ctx.pendiente = null;
           return await proponer(esPorVoz);
@@ -1187,6 +1254,7 @@ export default function ChatbotScreen() {
       switch (a.accion) {
         case 'buscar_receta':
           ctx.ingredientes = a.ingredientes.length ? a.ingredientes : ctx.ingredientes;
+          recordarBuscaDulce(ctx.ingredientes, limpio);
           ctx.excluidos = ctx.excluidos.filter((e) => !ctx.ingredientes.some((i) => mismoIngrediente(e, i)));
           ctx.mostradas.clear();
           ctx.pendiente = null;
@@ -1277,9 +1345,9 @@ export default function ChatbotScreen() {
   }
 
   const chipsIniciales = (): Chip[] => [
-    { texto: 'Tengo pollo y arroz', color: colors.magic, mensaje: 'Tengo pollo y arroz' },
-    { texto: 'Algo rápido', color: colors.accent, mensaje: 'Quiero algo rápido para cocinar hoy' },
-    { texto: 'Un postre', color: colors.primaryLight, mensaje: 'Quiero un postre' },
+    { texto: textoChip('Tengo pollo y arroz'), color: colors.magic, mensaje: 'Tengo pollo y arroz' },
+    { texto: textoChip('Algo rápido'), color: colors.accent, mensaje: 'Quiero algo rápido para cocinar hoy' },
+    { texto: textoChip('Un postre'), color: colors.primaryLight, mensaje: 'Quiero un postre' },
   ];
 
   enviarRef.current = enviar;
@@ -1319,6 +1387,7 @@ export default function ChatbotScreen() {
     ctx.ultimaPregunta = null;
     ctx.propuestaDebil = null;
     ctx.avisoSoloChat = false;
+    ctx.buscaDulce = null;
     setMensajes([{ id: '0', esUsuario: false, texto: SALUDO }]);
     setChips(chipsIniciales());
     setTexto('');
@@ -1429,7 +1498,12 @@ export default function ChatbotScreen() {
       />
 
       {chips.length > 0 && !cargando ? (
-        <View style={st.chips}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={{ flexGrow: 0 }}
+          contentContainerStyle={st.chips}
+        >
           {chips.map((c, i) => (
             <Pressable
               key={`${c.texto}-${i}`}
@@ -1447,10 +1521,12 @@ export default function ChatbotScreen() {
               accessibilityRole="button"
               accessibilityLabel={c.texto}
             >
-              <Text style={st.chipTexto}>{c.texto}</Text>
+              <Text style={st.chipTexto} numberOfLines={1}>
+                {c.texto}
+              </Text>
             </Pressable>
           ))}
-        </View>
+        </ScrollView>
       ) : null}
 
       <View ref={barraRef} collapsable={false} style={[st.barra, { paddingBottom: tecladoAbierto ? 10 : insets.bottom + 12, marginBottom: margenBarra }]}>
@@ -1511,8 +1587,8 @@ const st = StyleSheet.create({
   verReceta: { alignSelf: 'flex-start', backgroundColor: colors.primary, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 6, marginTop: 8 },
   verRecetaTexto: { fontFamily: fonts.bodyBold, fontSize: 13, color: colors.white },
 
-  chips: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 20, paddingVertical: 8, paddingRight: 28, gap: 8 },
-  chip: { borderRadius: 999, paddingHorizontal: 14, minHeight: 40, maxWidth: '100%', alignItems: 'center', justifyContent: 'center' },
+  chips: { flexDirection: 'row', flexGrow: 0, paddingHorizontal: 20, paddingVertical: 8, paddingRight: 28, gap: 8, alignItems: 'center' },
+  chip: { borderRadius: 999, paddingHorizontal: 14, minHeight: 40, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
   chipTexto: { fontFamily: fonts.bodyBold, fontSize: 13, lineHeight: 18, color: colors.text, includeFontPadding: false },
   tarjetaLista: { backgroundColor: colors.magic, borderRadius: 24, padding: 16, gap: 6, alignSelf: 'flex-start' },
   tarjetaIng: { backgroundColor: colors.white, borderRadius: 24, padding: 16, gap: 6, borderWidth: 1, borderColor: colors.border },
