@@ -29,6 +29,9 @@ import {
 import {
   cargarCatalogoIngredientes, catalogoEnMemoria, idDeCatalogo, ingredientesDe, quitarArticulos,
 } from '../lib/chatbot/ingredientes';
+import {
+  coincidenciaBuena, compararCandidatas, DESPENSA, detalleReceta, faltantesVisibles, puntuarCandidata,
+} from '../lib/chatbot/recetas';
 
 const URL_BASE_CHAT = 'https://cookly-chatbot-jf3m.onrender.com';
 const URL_CHAT = `${URL_BASE_CHAT}/chat`;
@@ -40,9 +43,6 @@ function despertarChat() {
   chatDespierto = Date.now();
   fetch(URL_BASE_CHAT, { method: 'GET' }).catch(() => undefined);
 }
-
-/** Cosas que casi todos tienen en casa: no se le piden al usuario como "faltantes". */
-const DESPENSA = new Set(['sal', 'pimienta', 'aceite', 'agua', 'azucar']);
 
 type TarjetaChat = { id: number; nombre: string; minutos: number | null; pasos: number; portada: string | null };
 
@@ -216,6 +216,7 @@ export default function ChatbotScreen() {
     etiquetas: [] as string[],
     idsPorClave: {} as Record<string, number>,
     ultimaPregunta: null as string | null,
+    propuestaDebil: null as null | { r: Recomendacion; det: any; usados: string[] },
   }).current;
 
   useEffect(() => {
@@ -327,6 +328,68 @@ export default function ChatbotScreen() {
       : []),
   ];
 
+  function chipsCoincidenciaDebil(): Chip[] {
+    return [
+      { texto: 'Ver igual', color: colors.magic, alTocar: () => enviar('Ver igual') },
+      { texto: 'Quitar un ingrediente', color: colors.accent, alTocar: () => enviar('Quitar un ingrediente') },
+      { texto: 'Buscar con menos', color: colors.primaryLight, alTocar: () => enviar('Buscar con menos') },
+    ];
+  }
+
+  async function mostrarElegida(elegida: { r: Recomendacion; det: any; usados: string[] }, porVoz: boolean, avisoDebil?: string) {
+    const siguiente = elegida.r;
+    const det = elegida.det;
+    ctx.mostradas.add(siguiente.id);
+    ctx.pendiente = null;
+    ctx.propuestaDebil = null;
+    ctx.cambios = [];
+
+    const portadaUrl = await obtenerPortada(siguiente.id, det.nombre);
+    const minutos: number | null = det.minutosPreparacion ?? siguiente.minutosPreparacion ?? null;
+    const detalle: IngredienteReceta[] = det.detallesIngredientes ?? [];
+    ctx.receta = { id: det.id, nombre: det.nombre, detalle, minutos, pasos: det.pasos?.length ?? 0 };
+    ctx.detalleOriginal = detalle.map((d) => ({ ...d, ingrediente: { ...d.ingrediente } }));
+    registrarIds(detalle);
+    ctx.personas = PORCIONES_BASE;
+    try {
+      const { data: et } = await api.get(`/recetas/${det.id}/etiquetas`);
+      ctx.etiquetas = (Array.isArray(et) ? et : []).map((e: { nombre?: string }) => e.nombre ?? '').filter(Boolean);
+    } catch {
+      ctx.etiquetas = [];
+    }
+
+    const falta = faltantesVisibles(siguiente.ingredientesFaltantes ?? [], ctx.ingredientes);
+    const noUsa = ctx.ingredientes.filter((q) => !elegida.usados.some((u) => mismoIngrediente(u, q)));
+    const encaja = noUsa.length === 0;
+    const cuando = minutos ? `, lista en ${minutos} minutos` : '';
+    let frase: string;
+    if (avisoDebil) {
+      frase = avisoDebil;
+    } else if (encaja && falta.length === 0) {
+      frase = `¡Perfecto! Con lo que tienes puedes preparar **${det.nombre}**${cuando}.`;
+    } else if (encaja) {
+      frase = `Con ${unir(elegida.usados)} puedes preparar **${det.nombre}**${cuando}. ${falta.length <= 2 ? 'Solo te faltaría' : 'Para completarla te faltarían'}: ${unir(falta.slice(0, 5))}.`;
+    } else {
+      frase =
+        `No hay una coincidencia buena. **${det.nombre}**${cuando} usa ${unir(elegida.usados) || 'poco de lo que tienes'}` +
+        `${noUsa.length ? `, no ${unir(noUsa)}` : ''}` +
+        `${falta.length ? `. Te faltarían: ${unir(falta.slice(0, 5))}` : ''}.`;
+    }
+    decir(frase, { resumen: `Te propongo ${det.nombre}${cuando}.` }, porVoz);
+    agregar({
+      esUsuario: false,
+      resumen: `[tarjeta de ${det.nombre}]`,
+      receta: {
+        id: det.id,
+        nombre: det.nombre,
+        minutos,
+        pasos: det.pasos?.length ?? 0,
+        portada: portadaUrl,
+      },
+    });
+    setChips(chipsDeReceta());
+  }
+
   const chipsDeIngredientesReceta = (): Chip[] => {
     const vistos = new Set<string>();
     const nombres: string[] = [];
@@ -379,23 +442,37 @@ export default function ChatbotScreen() {
           return;
         }
 
-        // Se miran las mejores candidatas y se elige la que de verdad usa lo que el usuario tiene.
         const quiere = Array.from(new Set(ctx.ingredientes.map((i) => i.trim().toLowerCase()).filter(Boolean)));
-        const revisadas = await Promise.all(
-          candidatas.slice(0, 6).map(async (r) => {
-            try {
-              const { data: det } = await api.get(`/recetas/${r.id}`);
-              if (ctx.excluidos.some((ex) => recetaUsa(det.detallesIngredientes ?? [], ex))) return null;
-              const usados = quiere.filter((q) => recetaUsa(det.detallesIngredientes ?? [], q));
-              return { r, det, usados };
-            } catch {
-              return null;
-            }
-          })
-        );
-        const validas = revisadas
-          .filter((x): x is NonNullable<typeof x> => !!x && x.usados.length > 0)
-          .sort((p, q) => q.usados.length - p.usados.length || q.r.porcentajeCoincidencia - p.r.porcentajeCoincidencia);
+
+        const mirar = async (lista: Recomendacion[]) => {
+          const out: { r: Recomendacion; det: any; usados: string[]; puntos: ReturnType<typeof puntuarCandidata> }[] = [];
+          for (let i = 0; i < lista.length; i += 3) {
+            const lote = await Promise.all(
+              lista.slice(i, i + 3).map(async (r) => {
+                try {
+                  const det = await detalleReceta(r.id);
+                  if (ctx.excluidos.some((ex) => recetaUsa(det.detallesIngredientes ?? [], ex))) return null;
+                  const usados = quiere.filter((q) => recetaUsa(det.detallesIngredientes ?? [], q));
+                  if (usados.length === 0) return null;
+                  const puntos = puntuarCandidata(usados, quiere, r.ingredientesFaltantes ?? [], r.porcentajeCoincidencia ?? 0);
+                  return { r, det, usados, puntos };
+                } catch {
+                  return null;
+                }
+              })
+            );
+            out.push(...lote.filter((x): x is NonNullable<typeof x> => !!x));
+            out.sort((p, q) => compararCandidatas(p.puntos, q.puntos));
+            if (out[0] && coincidenciaBuena(out[0].puntos)) return out;
+          }
+          return out.sort((p, q) => compararCandidatas(p.puntos, q.puntos));
+        };
+
+        let validas = await mirar(candidatas.slice(0, 6));
+        if ((!validas[0] || !coincidenciaBuena(validas[0].puntos)) && candidatas.length > 6) {
+          const mas = await mirar(candidatas.slice(6, 18));
+          validas = [...validas, ...mas].sort((p, q) => compararCandidatas(p.puntos, q.puntos));
+        }
 
         if (validas.length === 0) {
           decir(`No encontré una receta en Cookly que use ${unir(quiere)}. Cuéntame qué otros ingredientes tienes y lo intento de nuevo.`, {}, porVoz);
@@ -403,66 +480,23 @@ export default function ChatbotScreen() {
           return;
         }
 
-        if (quiere.length >= 3 && validas[0].usados.length * 2 < quiere.length) {
+        const elegida = validas[0];
+        if (!coincidenciaBuena(elegida.puntos)) {
+          ctx.propuestaDebil = { r: elegida.r, det: elegida.det, usados: elegida.usados };
+          const falta = faltantesVisibles(elegida.r.ingredientesFaltantes ?? [], quiere);
+          const noUsa = quiere.filter((q) => !elegida.usados.some((u) => mismoIngrediente(u, q)));
+          const extra = falta.length ? ` Te faltarían: ${unir(falta.slice(0, 5))}.` : '';
+          const noUsaTxt = noUsa.length ? ` no usa ${unir(noUsa)}` : '';
           decir(
-            `No tengo una receta que combine ${unir(quiere)}. Prueba con menos ingredientes, por ejemplo solo ${unir(quiere.slice(0, 2))}, y te busco algo.`,
-            {},
+            `No hay una coincidencia buena con ${unir(quiere)}. La más cercana es **${elegida.det.nombre}**: usa ${unir(elegida.usados) || 'poco de lo que tienes'}${noUsaTxt}.${extra} ¿Qué hacemos?`,
+            { resumen: `No hay coincidencia buena; la más cercana es ${elegida.det.nombre}.` },
             porVoz
           );
-          setChips(ctx.receta ? chipsDeReceta() : chipsIniciales());
+          setChips(chipsCoincidenciaDebil());
           return;
         }
 
-        const elegida = validas[0];
-        const siguiente = elegida.r;
-        const det = elegida.det;
-        ctx.mostradas.add(siguiente.id);
-        ctx.pendiente = null;
-        ctx.cambios = [];
-
-        const portadaUrl = await obtenerPortada(siguiente.id, det.nombre); // FIX 2: foto con reintento y plan B
-        const minutos: number | null = det.minutosPreparacion ?? siguiente.minutosPreparacion ?? null;
-        const detalle: IngredienteReceta[] = det.detallesIngredientes ?? [];
-        ctx.receta = { id: det.id, nombre: det.nombre, detalle, minutos, pasos: det.pasos?.length ?? 0 };
-        ctx.detalleOriginal = detalle.map((d) => ({ ...d, ingrediente: { ...d.ingrediente } }));
-        registrarIds(detalle);
-        ctx.personas = PORCIONES_BASE;
-        try {
-          const { data: et } = await api.get(`/recetas/${det.id}/etiquetas`);
-          ctx.etiquetas = (Array.isArray(et) ? et : []).map((e: { nombre?: string }) => e.nombre ?? '').filter(Boolean);
-        } catch {
-          ctx.etiquetas = [];
-        }
-
-        // El mensaje dice la verdad: qué de lo que tienes se usa, qué no, y qué te falta.
-        const falta = (siguiente.ingredientesFaltantes ?? []).filter((f) => !DESPENSA.has(claveIng(f)));
-        const noUsa = quiere.filter((q) => !elegida.usados.includes(q));
-        // Si la receta usa todo lo que dijo el usuario, es una buena propuesta aunque falten otros ingredientes.
-        const encaja = noUsa.length === 0;
-        const cuando = minutos ? `, lista en ${minutos} minutos` : '';
-        let frase: string;
-        if (encaja && falta.length === 0) {
-          frase = `¡Perfecto! Con lo que tienes puedes preparar **${det.nombre}**${cuando}.`;
-        } else if (encaja) {
-          frase = `Con ${unir(elegida.usados)} puedes preparar **${det.nombre}**${cuando}. ${falta.length <= 2 ? 'Solo te faltaría' : 'Para completarla te faltarían'}: ${unir(falta.slice(0, 5))}.`;
-        } else {
-          frase =
-            `No encontré una receta que use todo lo que tienes. La más cercana es **${det.nombre}**${cuando}: usa ${unir(elegida.usados)}, pero no ${unir(noUsa)}` +
-            `${falta.length ? `, y te faltarían: ${unir(falta.slice(0, 5))}` : ''}. ¿Te sirve, o buscamos otra?`;
-        }
-        decir(frase, { resumen: `Te propongo ${det.nombre}${cuando}.` }, porVoz);
-        agregar({
-          esUsuario: false,
-          resumen: `[tarjeta de ${det.nombre}]`,
-          receta: {
-            id: det.id,
-            nombre: det.nombre,
-            minutos,
-            pasos: det.pasos?.length ?? 0,
-            portada: portadaUrl, // FIX 3
-          },
-        });
-        setChips(chipsDeReceta());
+        await mostrarElegida(elegida, porVoz);
       } catch (e: any) {
         decir('No pude buscar recetas ahora mismo. Revisa tu conexión e inténtalo de nuevo.', {}, porVoz);
       }
@@ -805,6 +839,40 @@ export default function ChatbotScreen() {
       if (RE_OTRA.test(limpio) && ctx.receta) {
         ctx.pendiente = null;
         ctx.ultimaPregunta = null;
+        ctx.propuestaDebil = null;
+        return await proponer(esPorVoz);
+      }
+      if (/^ver igual$/i.test(limpio) && ctx.propuestaDebil) {
+        return await mostrarElegida(ctx.propuestaDebil, esPorVoz);
+      }
+      if (/^buscar con menos$/i.test(limpio) && (ctx.propuestaDebil || ctx.ingredientes.length > 1)) {
+        const usados = ctx.propuestaDebil?.usados ?? [];
+        ctx.ingredientes = usados.length ? usados : ctx.ingredientes.slice(0, Math.max(1, ctx.ingredientes.length - 1));
+        ctx.propuestaDebil = null;
+        ctx.mostradas.clear();
+        return await proponer(esPorVoz);
+      }
+      if (/^quitar un ingrediente$/i.test(limpio) && ctx.ingredientes.length) {
+        decir('¿Cuál quito de la búsqueda?', {}, esPorVoz);
+        setChips(ctx.ingredientes.slice(0, 6).map((n, i) => ({
+          texto: textoChip(`Quitar ${n}`),
+          color: [colors.magic, colors.accent, colors.primaryLight][i % 3],
+          alTocar: () => enviar(`Quitar ${n}`),
+        })));
+        return;
+      }
+      const quitarBusqueda = limpio.match(/^quitar\s+(.+)$/i);
+      if (quitarBusqueda && ctx.ingredientes.length && !ctx.pendiente) {
+        const nombre = quitarBusqueda[1].trim();
+        ctx.ingredientes = ctx.ingredientes.filter((i) => !mismoIngrediente(i, nombre));
+        ctx.propuestaDebil = null;
+        ctx.mostradas.clear();
+        if (ctx.ingredientes.length === 0) {
+          ctx.pendiente = nuevoTema('ingredientes_nevera');
+          decirPregunta('Sin ese ingrediente no me queda nada para buscar. Dime qué tienes.', {}, esPorVoz, 'Por ejemplo: "pollo y arroz".');
+          setChips(chipsIniciales());
+          return;
+        }
         return await proponer(esPorVoz);
       }
       const pers = extraerPorciones(limpio);
