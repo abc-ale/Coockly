@@ -46,12 +46,15 @@ function despertarChat() {
 
 type TarjetaChat = { id: number; nombre: string; minutos: number | null; pasos: number; portada: string | null };
 
+type LineaIngChat = { texto: string; estado: 'igual' | 'nuevo' | 'cambiado' | 'quitado'; extra?: string };
+
 type Mensaje = {
   id: string;
   esUsuario: boolean;
   texto?: string;
   receta?: TarjetaChat;
   lista?: { id: number; nombre: string; personas: number };
+  ingredientes?: { titulo: string; lineas: LineaIngChat[] };
   /** Para enviarlo al servidor como parte de la conversación. */
   resumen?: string;
 };
@@ -221,6 +224,7 @@ export default function ChatbotScreen() {
     idsPorClave: {} as Record<string, number>,
     ultimaPregunta: null as string | null,
     propuestaDebil: null as null | { r: Recomendacion; det: any; usados: string[] },
+    avisoSoloChat: false,
   }).current;
 
   useEffect(() => {
@@ -517,15 +521,35 @@ export default function ChatbotScreen() {
       const personas = limitar(n);
       ctx.pendiente = null;
       ctx.personas = personas;
-      const lineas = ctx.receta.detalle.map(
-        (i) => `• ${textoIngrediente(i.cantidad, i.unidad, i.ingrediente.nombre, personas, 'original')}`
-      );
       decir(`Claro, ajusto las cantidades para ${personas} ${personas === 1 ? 'persona' : 'personas'}.`, {}, porVoz);
-      if (lineas.length > 0) agregar({ esUsuario: false, texto: lineas.join('\n'), resumen: `Cantidades para ${personas} personas.` });
-      setChips(chipsDeReceta());
+      mostrarTarjetaIngredientes(`Cantidades para ${personas} personas.`);
+      setChips(ctx.cambios.length ? chipsTrasCambio() : chipsDeReceta());
     },
     [agregar, decir]
   );
+
+  function tarjetaIngredientes(): { titulo: string; lineas: LineaIngChat[] } | null {
+    const r = ctx.receta;
+    if (!r) return null;
+    const personas = ctx.personas;
+    const titulo = `Ingredientes de ${r.nombre} para ${personas} ${personas === 1 ? 'persona' : 'personas'}`;
+    const dePuesto = new Map(ctx.cambios.filter((c) => c.puesto).map((c) => [claveIng(c.puesto!), c.sacado]));
+    const lineas: LineaIngChat[] = r.detalle.map((i) => {
+      const texto = textoIngrediente(i.cantidad, i.unidad, i.ingrediente.nombre, personas, 'original');
+      const de = dePuesto.get(claveIng(i.ingrediente.nombre));
+      if (de) return { texto, estado: 'cambiado', extra: `${de} → ${i.ingrediente.nombre}` };
+      return { texto, estado: 'igual' };
+    });
+    for (const c of ctx.cambios) {
+      if (!c.puesto) lineas.push({ texto: c.sacado, estado: 'quitado' });
+    }
+    return { titulo, lineas };
+  }
+
+  function mostrarTarjetaIngredientes(resumen: string) {
+    const tarjeta = tarjetaIngredientes();
+    if (tarjeta) agregar({ esUsuario: false, resumen, ingredientes: tarjeta });
+  }
 
   function registrarIds(detalle: IngredienteReceta[]) {
     for (const d of detalle) {
@@ -582,19 +606,16 @@ export default function ChatbotScreen() {
     const resumen = puestos.length
       ? `Cambié ${unir(lleva)} por ${unir(puestos)} en ${r.nombre}.`
       : `Quité ${unir(lleva)} de ${r.nombre}.`;
+    const avisoChat = ctx.avisoSoloChat ? '' : ' El cambio vale solo en este chat y en tu lista; la receta original no se modifica.';
+    ctx.avisoSoloChat = true;
     decir(
       puestos.length
-        ? `${notaYa}Listo, en **${r.nombre}** cambio ${unir(lleva)} por ${unir(puestos)}. Esto vale para esta conversación y para tu lista de compras; la receta original no cambia.`
-        : `${notaYa}Listo, quito ${unir(lleva)} de **${r.nombre}**. Esto vale para esta conversación y para tu lista de compras; la receta original no cambia.`,
+        ? `${notaYa}Listo, en **${r.nombre}** cambio ${unir(lleva)} por ${unir(puestos)}.${avisoChat}`
+        : `${notaYa}Listo, quito ${unir(lleva)} de **${r.nombre}**.${avisoChat}`,
       { resumen },
       porVoz
     );
-    const puestosClave = new Set(puestos.map((p) => claveIng(p)));
-    const lineas = r.detalle.map((i) => {
-      const linea = `• ${textoIngrediente(i.cantidad, i.unidad, i.ingrediente.nombre, ctx.personas, 'original')}`;
-      return puestosClave.has(claveIng(i.ingrediente.nombre)) ? `**${linea}** (nuevo)` : linea;
-    });
-    if (lineas.length > 0) agregar({ esUsuario: false, texto: lineas.join('\n'), resumen: 'Ingredientes actualizados.' });
+    mostrarTarjetaIngredientes('Ingredientes actualizados.');
     setChips(chipsTrasCambio());
   };
 
@@ -815,6 +836,7 @@ export default function ChatbotScreen() {
           ctx.cambios = [];
           ctx.pendiente = null;
           decir(`Listo, **${ctx.receta.nombre}** volvió a sus ingredientes originales.`, { resumen: `Restauré ${ctx.receta.nombre}.` }, esPorVoz);
+          mostrarTarjetaIngredientes('Ingredientes originales.');
           setChips(chipsDeReceta());
         }
         return;
@@ -1213,8 +1235,24 @@ export default function ChatbotScreen() {
         showsVerticalScrollIndicator={false}
         onContentSizeChange={bajar}
         renderItem={({ item }) => (
-          <EntradaSuave distancia={8} style={item.receta || item.lista ? { alignSelf: 'flex-start', width: '88%' } : { alignSelf: item.esUsuario ? 'flex-end' : 'flex-start', maxWidth: '86%' }}>
-            {item.lista ? (
+          <EntradaSuave distancia={8} style={item.receta || item.lista || item.ingredientes ? { alignSelf: 'flex-start', width: '88%' } : { alignSelf: item.esUsuario ? 'flex-end' : 'flex-start', maxWidth: '86%' }}>
+            {item.ingredientes ? (
+              <View style={st.tarjetaIng}>
+                <Text style={st.tarjetaNombre}>{item.ingredientes.titulo}</Text>
+                {item.ingredientes.lineas.map((l, i) => (
+                  <Text
+                    key={`${l.texto}-${i}`}
+                    style={[
+                      st.lineaIng,
+                      l.estado === 'quitado' && st.lineaIngQuitado,
+                      (l.estado === 'nuevo' || l.estado === 'cambiado') && st.lineaIngCambio,
+                    ]}
+                  >
+                    {l.estado === 'cambiado' && l.extra ? `• ${l.extra}` : `• ${l.texto}`}
+                  </Text>
+                ))}
+              </View>
+            ) : item.lista ? (
               <View style={st.tarjetaLista} accessibilityRole="summary">
                 <Text style={st.tarjetaNombre}>Ya está en tu lista</Text>
                 <Text style={st.tarjetaMeta}>Ingredientes de {item.lista.nombre} para {item.lista.personas} {item.lista.personas === 1 ? 'persona' : 'personas'}.</Text>
@@ -1340,7 +1378,11 @@ const st = StyleSheet.create({
   chips: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 20, paddingVertical: 8, paddingRight: 28, gap: 8 },
   chip: { borderRadius: 999, paddingHorizontal: 14, minHeight: 40, maxWidth: '100%', alignItems: 'center', justifyContent: 'center' },
   chipTexto: { fontFamily: fonts.bodyBold, fontSize: 13, lineHeight: 18, color: colors.text, includeFontPadding: false },
-  tarjetaLista: { backgroundColor: colors.magic, borderRadius: 24, padding: 16, gap: 6, alignSelf: 'flex-start', width: '88%' },
+  tarjetaLista: { backgroundColor: colors.magic, borderRadius: 24, padding: 16, gap: 6, alignSelf: 'flex-start' },
+  tarjetaIng: { backgroundColor: colors.white, borderRadius: 24, padding: 16, gap: 6, borderWidth: 1, borderColor: colors.border },
+  lineaIng: { fontFamily: fonts.body, fontSize: 14, lineHeight: 20, color: colors.text },
+  lineaIngCambio: { fontFamily: fonts.bodyBold, color: colors.primaryDark },
+  lineaIngQuitado: { textDecorationLine: 'line-through', color: colors.textMuted },
 
   barra: { paddingHorizontal: 16, paddingTop: 6 },
   entrada: {
