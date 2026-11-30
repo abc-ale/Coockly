@@ -15,9 +15,18 @@ public class ControladorSalud {
     /** Hasta qué momento (en milisegundos) dura la falla simulada. 0 = sin falla. */
     private static final AtomicLong fallaHasta = new AtomicLong(0);
 
-    /** Lo consulta UptimeRobot y Grafana. Normalmente responde 200; durante la falla simulada responde 503. */
+    /**
+     * Health check de Render ({@code healthCheckPath}). Siempre 200:
+     * si este path falla, Render reinicia el servicio y se corta la demo.
+     */
     @GetMapping("/api/v1/salud")
-    public ResponseEntity<Map<String, String>> comprobar() {
+    public Map<String, String> comprobar() {
+        return Map.of("estado", "ok");
+    }
+
+    /** Lo consulta UptimeRobot y Grafana. Normalmente 200; durante la falla simulada 503. */
+    @GetMapping("/api/v1/salud/monitor")
+    public ResponseEntity<Map<String, String>> monitor() {
         if (System.currentTimeMillis() < fallaHasta.get()) {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("estado", "falla simulada"));
         }
