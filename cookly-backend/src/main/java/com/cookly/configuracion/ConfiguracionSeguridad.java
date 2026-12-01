@@ -35,6 +35,7 @@ public class ConfiguracionSeguridad {
                         .requestMatchers(
                                 "/api/v1/autenticacion/**",
                                 "/api/v1/salud",
+                                "/api/v1/salud/monitor",
                                 "/privacidad.html",
                                 "/eliminar-datos.html",
                                 "/legal.css",
