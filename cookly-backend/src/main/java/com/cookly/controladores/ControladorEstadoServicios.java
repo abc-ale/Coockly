@@ -2,7 +2,10 @@ package com.cookly.controladores;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
+import com.cookly.configuracion.FiltroMantenimiento;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -29,6 +32,13 @@ public class ControladorEstadoServicios {
         this.jdbc = jdbc;
         this.cloudinaryListo = !claveCloudinary.isBlank();
         this.correoListo = !claveBrevo.isBlank();
+    }
+
+    @PostMapping("/mantenimiento")
+    public Map<String, Object> mantenimiento(@RequestParam boolean activo,
+                                             @RequestParam(defaultValue = "30") int minutos) {
+        FiltroMantenimiento.fijar(activo, minutos);
+        return Map.of("activo", FiltroMantenimiento.activo(), "minutosRestantes", FiltroMantenimiento.minutosRestantes());
     }
 
     @GetMapping("/estado-servicios/chatbot")
@@ -66,6 +76,7 @@ public class ControladorEstadoServicios {
                 "api", Map.of("ok", true, "minutosActiva", minutosActiva),
                 "baseDatos", Map.of("ok", bdOk, "ms", bdMs),
                 "cloudinary", Map.of("ok", cloudinaryListo),
-                "correo", Map.of("ok", correoListo));
+                "correo", Map.of("ok", correoListo),
+                "mantenimiento", Map.of("activo", FiltroMantenimiento.activo(), "minutosRestantes", FiltroMantenimiento.minutosRestantes()));
     }
 }

@@ -297,14 +297,16 @@
 
     var enLinea = numero.format(r.enLineaAhora || 0) + ' en línea ahora · ' + numero.format(r.activosHoy || 0) + ' activos hoy';
     fila('App', enLinea, 'vía API', true);
+    var mant = d.mantenimiento || { activo: false, minutosRestantes: 0 };
+    var botonM = el('button', { texto: mant.activo ? 'Desactivar' : 'Activar', type: 'button' });
+    fila('Mantenimiento', mant.activo ? 'Activo · se apaga solo en ' + mant.minutosRestantes + ' min' : 'Inactivo · la entrada web funciona normal', null, !mant.activo, botonM);
+    botonM.addEventListener('click', function () {
+      botonM.disabled = true;
+      json('/administracion/mantenimiento?activo=' + (!mant.activo) + '&minutos=30', { method: 'POST' })
+        .then(function () { pintarServicios(); })
+        .catch(function () { botonM.disabled = false; });
+    });
 
-    cont.appendChild(el('a', {
-      clase: 'srv-enlace',
-      href: '/admin/mantenimiento.html',
-      target: '_blank',
-      rel: 'noopener',
-      texto: 'Ver página de mantenimiento'
-    }));
   }).catch(function () {
     vaciar(cont);
     cont.appendChild(el('h2', { texto: 'Servicios' }));

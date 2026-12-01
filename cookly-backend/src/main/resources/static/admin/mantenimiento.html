@@ -4,14 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Cookly · En mantenimiento</title>
-  <link rel="stylesheet" href="mantenimiento.css">
+  <link rel="stylesheet" href="mantenimiento.css?v=2">
 </head>
 <body>
-  <main class="caja">
+  <main class="caja" aria-live="polite">
     <div class="icono" aria-hidden="true">🛠️</div>
-    <h1>Estamos en mantenimiento</h1>
-    <p>Cookly está recibiendo mejoras. Volveremos en unos minutos.</p>
-    <a class="volver" href="/admin/">Volver al panel</a>
+    <h1 id="titulo">Estamos en mantenimiento</h1>
+    <p id="mensaje">Cookly está recibiendo mejoras. Volvemos en:</p>
+    <div class="reloj" id="reloj" aria-label="Tiempo restante">--:--</div>
+    <p class="nota" id="nota">Cuando termine, te llevaremos de vuelta automáticamente.</p>
+    <a class="volver" href="/admin/index.html">Ir al panel</a>
   </main>
+  <script src="mantenimiento.js?v=1"></script>
 </body>
 </html>
