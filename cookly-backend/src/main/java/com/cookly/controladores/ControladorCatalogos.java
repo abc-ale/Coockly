@@ -18,6 +18,14 @@ public class ControladorCatalogos {
         return Map.of("etiquetas", servicio.etiquetas(), "restricciones", servicio.restricciones(), "alergias", servicio.alergias());
     }
 
+    /** Nombres del catálogo de ingredientes (sesión iniciada). El chatbot los usa para corregir tipeos. */
+    @GetMapping("/api/v1/ingredientes")
+    public List<Map<String, Object>> ingredientes() {
+        return servicio.ingredientes().stream()
+                .map(i -> Map.<String, Object>of("id", i.getId(), "nombre", i.getNombre()))
+                .toList();
+    }
+
     @GetMapping("/api/v1/perfil/restricciones")
     public List<UsuarioRestriccion> misRestricciones(Authentication autenticacion) { return servicio.misRestricciones(autenticacion.getName()); }
 

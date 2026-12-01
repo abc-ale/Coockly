@@ -517,3 +517,13 @@ td .acciones { flex-direction: column; align-items: stretch; min-width: 112px; }
   .barra-guardar .boton { flex: 1 1 100%; }
   .form-receta .campo-corto { max-width: none; }
 }
+.srv-fila { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid rgba(128,128,128,.2); }
+.srv-punto { width: 10px; height: 10px; border-radius: 50%; background: #22c55e; flex: none; }
+.srv-punto.caido { background: #ef4444; }
+.srv-texto { flex: 1; display: flex; flex-direction: column; }
+.srv-texto small { opacity: .7; }
+.srv-valor { font-variant-numeric: tabular-nums; opacity: .85; }
+.srv-enlace { display: inline-block; margin-top: 12px; padding: 8px 14px; border-radius: 8px; border: 1px solid rgba(128,128,128,.4); text-decoration: none; color: inherit; font-size: 13px; }
+.srv-enlace:hover { background: rgba(128,128,128,.15); }
+[data-seccion="resumen"].rm-on > #servicios-estado.tarjeta { display: block !important; margin-top: 20px; padding: 18px 22px; }
+#servicios-estado h2 { margin: 0 0 8px; font-size: 14px; letter-spacing: .1em; text-transform: uppercase; opacity: .7; }

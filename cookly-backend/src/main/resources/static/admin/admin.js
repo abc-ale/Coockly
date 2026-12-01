@@ -221,7 +221,7 @@
   function cargarSeccion(s) {
     var tarea;
     if (s === 'resumen' || s === 'uso') precargar(s);
-    if (s === 'resumen') tarea = Promise.all([cargarResumen(), cargarGraficas()]).then(pintarResumen);
+    if (s === 'resumen') tarea = Promise.all([cargarResumen(), cargarGraficas()]).then(function () { pintarResumen(); pintarServicios(); });
     else if (s === 'uso') tarea = Promise.all([cargarResumen(), cargarGraficas()]).then(pintarUso);
     else if (s === 'usuarios') tarea = cargarUsuarios();
     else if (s === 'reportes-comunidad') tarea = cargarReportesComunidad();
@@ -248,7 +248,70 @@
     return el('div', { clase: 'cifra' }, hijos);
   }
 
-  function pintarResumen() {
+  function pintarServicios() {
+  var cont = $('servicios-estado');
+  if (!cont) return;
+  var t0 = performance.now();
+  json('/administracion/estado-servicios').then(function (d) {
+    var seg = ((performance.now() - t0) / 1000).toFixed(2);
+    var r = estado.resumen || {};
+    vaciar(cont);
+    cont.appendChild(el('h2', { texto: 'Servicios' }));
+
+    function fila(nombre, detalle, valor, ok, extra) {
+      var hijos = [
+        el('span', { clase: 'srv-punto' + (ok === false ? ' caido' : '') }),
+        el('div', { clase: 'srv-texto' }, [el('strong', { texto: nombre }), el('small', { texto: detalle })])
+      ];
+      hijos.push(extra || el('span', { clase: 'srv-valor', texto: valor }));
+      var f = el('div', { clase: 'srv-fila' }, hijos);
+      cont.appendChild(f);
+      return f;
+    }
+
+    fila('API', 'Activa hace ' + minutosATexto(d.api.minutosActiva), seg + ' s', d.api.ok);
+    fila('Base de datos', 'PostgreSQL (Supabase)', d.baseDatos.ms + ' ms', d.baseDatos.ok);
+    fila('Cloudinary', 'Fotos de recetas', d.cloudinary.ok ? 'Configurado' : 'Falta la clave', d.cloudinary.ok);
+    fila('Correo', 'Recuperación de contraseña (Brevo)', d.correo.ok ? 'Configurado' : 'Falta la clave', d.correo.ok);
+
+    // Chatbot: solo se comprueba al pulsar el botón (si no, Render lo despierta y gasta horas)
+    var boton = el('button', { texto: 'Comprobar', type: 'button' });
+    var fc = fila('Chatbot', 'Se duerme si no se usa · sin comprobar', null, true, boton);
+    var punto = fc.querySelector('.srv-punto'), small = fc.querySelector('small');
+    punto.style.background = '#64748b';
+    boton.addEventListener('click', function () {
+      boton.disabled = true;
+      small.textContent = 'Despertando… puede tardar hasta 60 s';
+      var t1 = performance.now();
+      var ctl = new AbortController();
+      var corte = setTimeout(function () { ctl.abort(); }, 70000);
+      json('/administracion/estado-servicios/chatbot', { signal: ctl.signal })
+        .then(function (resp) {
+          var bien = resp.ok;
+          punto.style.background = bien ? '#22c55e' : '#ef4444';
+          small.textContent = bien ? 'Responde en ' + ((performance.now() - t1) / 1000).toFixed(1) + ' s' : 'Respondió con error';
+        })
+        .catch(function () { punto.style.background = '#ef4444'; small.textContent = 'No responde'; })
+        .then(function () { clearTimeout(corte); boton.disabled = false; });
+    });
+
+    var enLinea = numero.format(r.enLineaAhora || 0) + ' en línea ahora · ' + numero.format(r.activosHoy || 0) + ' activos hoy';
+    fila('App', enLinea, 'vía API', true);
+
+    cont.appendChild(el('a', {
+      clase: 'srv-enlace',
+      href: '/admin/mantenimiento.html',
+      target: '_blank',
+      rel: 'noopener',
+      texto: 'Ver página de mantenimiento'
+    }));
+  }).catch(function () {
+    vaciar(cont);
+    cont.appendChild(el('h2', { texto: 'Servicios' }));
+    cont.appendChild(el('p', { texto: 'No se pudo consultar el estado.' }));
+  });
+}
+function pintarResumen() {
     var r = estado.resumen, cont = $('cifras-resumen');
     vaciar(cont);
     cont.appendChild(cifra('Usuarios', numero.format(r.usuariosTotal), '+' + numero.format(r.usuariosNuevos7d) + ' esta semana'));

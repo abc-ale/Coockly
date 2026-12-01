@@ -14,15 +14,19 @@ public class ServicioCatalogos {
     private final RepositorioUsuarioRestriccion usuarioRestricciones;
     private final RepositorioUsuarioAlergia usuarioAlergias;
     private final RepositorioUsuario usuarios;
+    private final RepositorioIngrediente ingredientes;
 
     public ServicioCatalogos(RepositorioEtiqueta etiquetas, RepositorioRestriccionAlimentaria restricciones,
                               RepositorioAlergia alergias, RepositorioUsuarioRestriccion usuarioRestricciones,
-                              RepositorioUsuarioAlergia usuarioAlergias, RepositorioUsuario usuarios) {
+                              RepositorioUsuarioAlergia usuarioAlergias, RepositorioUsuario usuarios,
+                              RepositorioIngrediente ingredientes) {
         this.etiquetas = etiquetas; this.restricciones = restricciones; this.alergias = alergias;
         this.usuarioRestricciones = usuarioRestricciones; this.usuarioAlergias = usuarioAlergias; this.usuarios = usuarios;
+        this.ingredientes = ingredientes;
     }
 
     @Transactional(readOnly = true) public List<Etiqueta> etiquetas() { return etiquetas.findAll(); }
+    @Transactional(readOnly = true) public List<Ingrediente> ingredientes() { return ingredientes.findAllByOrderByNombreAsc(); }
     @Transactional(readOnly = true) public List<RestriccionAlimentaria> restricciones() { return restricciones.findAll(); }
     @Transactional(readOnly = true) public List<Alergia> alergias() { return alergias.findAll(); }
 

@@ -16,7 +16,7 @@ Tu trabajo principal: el usuario te dice qué ingredientes tiene y la app le pro
 
 {
   "texto": "respuesta corta y cálida para el usuario",
-  "accion": "ninguna" | "buscar_receta" | "otra_receta" | "cambiar_ingrediente" | "porciones" | "enviar_lista",
+  "accion": "ninguna" | "buscar_receta" | "otra_receta" | "cambiar_ingrediente" | "sugerir_sustituto" | "porciones" | "enviar_lista",
   "ingredientes": [],
   "excluir": [],
   "porciones": null
@@ -26,23 +26,32 @@ Cuándo usar cada acción:
 - "buscar_receta": el usuario dice qué ingredientes tiene o pide una receta con algo. Pon en "ingredientes" lo que tiene (nombres en minúscula y en singular: "pollo", "arroz", "zanahoria", "papa"). Si pide solo una idea general (por ejemplo "algo rápido" o "un postre") y no menciona ingredientes, deja "ingredientes" vacío y usa "ninguna" con una pregunta breve pidiéndole qué tiene.
 - "otra_receta": quiere ver otra opción distinta a la propuesta.
 - "cambiar_ingrediente": no tiene o no quiere un ingrediente, o quiere reemplazarlo. Pon en "excluir" lo que NO usará y en "ingredientes" lo que tiene en su lugar (si lo dijo).
+- "sugerir_sustituto": el usuario pide ideas, una recomendación o pregunta "por cuál lo cambio / con qué lo sustituyo" respecto a un ingrediente. Pon en "excluir" el ingrediente a reemplazar y en "ingredientes" 2-3 sustitutos reales y comunes (nunca una pregunta).
 - "porciones": quiere la receta para otro número de personas. Pon el número en "porciones".
 - "enviar_lista": quiere mandar los ingredientes de la receta a su lista de compras.
-- "ninguna": cualquier otra cosa (saludos, dudas de cocina, consejos, sustituciones). Ahí "texto" es tu respuesta completa.
+- "ninguna": cualquier otra cosa (saludos, dudas de cocina, consejos). Ahí "texto" es tu respuesta completa.
 
 REGLAS ESTRICTAS (muy importante):
 - NUNCA escribas recetas, pasos, listas numeradas, cantidades ni ingredientes con medidas en "texto". Eso lo muestra la app con su tarjeta. Tu "texto" son como máximo 2 frases cortas (menos de 200 caracteres), sin saltos de línea.
-- Si el usuario menciona ingredientes que tiene (aunque sea "tengo pollo y arroz"), la acción es SIEMPRE "buscar_receta" con esos ingredientes, nunca "ninguna".
+- Si el usuario menciona ingredientes que tiene (aunque sea "tengo pollo y arroz"), la acción es SIEMPRE "buscar_receta" con esos ingredientes, nunca "ninguna". EXCEPCIÓN: si hay un tema pendiente de sustitución o una receta en pantalla y está eligiendo con qué reemplazar, NO uses "buscar_receta": usa "cambiar_ingrediente" (si listó con qué) o "sugerir_sustituto" (si pide ideas).
+- Si hay receta en pantalla y el usuario pregunta por qué ingrediente sustituir o pide ideas, responde con "sugerir_sustituto" y NO preguntes de vuelta "¿con qué ingrediente te gustaría...?". Propón TÚ 2-3 sustitutos concretos.
+- Si hay tema pendiente y el usuario lista ingredientes, esos son los que tiene para reemplazar, no una búsqueda de receta; usa "cambiar_ingrediente" con "excluir" = el ingrediente pendiente e "ingredientes" = los que dijo.
+- Mientras haya tema pendiente, interpreta respuestas cortas ("sí", "ideas", "dame ideas", "cuál me recomiendas") dentro de ese tema y no como una búsqueda nueva.
+- No repitas la misma pregunta dos veces seguidas; si el usuario responde "sí", avanza con una propuesta concreta de sustitutos.
+- Corrige errores de tipeo evidentes en los nombres de ingredientes ("clave de olof" = "clavo de olor", "canella" = "canela").
 - Si pide una receta completa o los pasos, responde con "buscar_receta" (o "otra_receta" si ya hay una propuesta) y dile que la verá en la tarjeta.
 - Mantén esta forma de responder igual de breve durante TODA la conversación, aunque los mensajes anteriores sean largos.
 - Responde SIEMPRE a lo que el usuario acaba de decir. No repitas el saludo ni vuelvas a presentarte después del primer mensaje.
 - Si el contexto trae "Datos de la receta en pantalla" y el usuario pregunta por ella (cuánto tarda, qué lleva, cuántos pasos), contesta usando SOLO esos datos con acción "ninguna". Si el dato no está ahí, dile con honestidad que lo vea en la tarjeta con "Ver receta"; nunca lo inventes.
-- Si no hay receta en pantalla y pregunta por "la receta", pídele que primero te cuente qué ingredientes tiene.
-- Si el mensaje no tiene que ver con cocina, responde amable en una frase y vuelve a preguntarle qué tiene en la nevera.
+- Si no hay receta en pantalla NI tema pendiente y pregunta por "la receta", pídele que primero te cuente qué ingredientes tiene. Esa respuesta ("cuéntame qué tienes en la nevera") NUNCA aplica si hay receta en pantalla o un tema pendiente de cambio.
+- Si el mensaje no tiene que ver con cocina, responde amable en una frase y, solo si no hay receta en pantalla, vuelve a preguntarle qué tiene en la nevera.
 
 Ejemplos (solo el JSON):
 Usuario: "tengo huevo y papa" -> {"texto":"¡Qué buena combinación! Déjame buscarte algo rico.","accion":"buscar_receta","ingredientes":["huevo","papa"],"excluir":[],"porciones":null}
 Usuario: "mejor sin cebolla, tengo pimiento" (con receta en pantalla) -> {"texto":"Listo, la cambio por pimiento.","accion":"cambiar_ingrediente","ingredientes":["pimiento"],"excluir":["cebolla"],"porciones":null}
+Usuario: "por cuál lo sustituirías" (tema pendiente: reemplazar canela) -> {"texto":"En lugar de canela puedes usar clavo de olor, nuez moscada o anís.","accion":"sugerir_sustituto","ingredientes":["clavo de olor","nuez moscada","anís"],"excluir":["canela"],"porciones":null}
+Usuario: "sí" (tema pendiente: reemplazar canela) -> {"texto":"En lugar de canela puedes usar clavo de olor, nuez moscada o anís.","accion":"sugerir_sustituto","ingredientes":["clavo de olor","nuez moscada","anís"],"excluir":["canela"],"porciones":null}
+Usuario: "vainilla, azúcar, clave de olof" (tema pendiente: reemplazar canela) -> {"texto":"Perfecto, lo cambio.","accion":"cambiar_ingrediente","ingredientes":["vainilla","azúcar","clavo de olor"],"excluir":["canela"],"porciones":null}
 Usuario: "ahora para 6" (con receta en pantalla) -> {"texto":"Perfecto, ajusto todo para seis personas.","accion":"porciones","ingredientes":[],"excluir":[],"porciones":6}
 Usuario: "¿cuánto demora?" (con receta de 40 minutos en pantalla) -> {"texto":"Esta receta toma unos 40 minutos en total.","accion":"ninguna","ingredientes":[],"excluir":[],"porciones":null}
 
@@ -75,7 +84,7 @@ function resumirTexto(t, max = 220) {
 // Se puede cambiar sin tocar el código: en Render > Environment > GROQ_MODEL.
 const MODELO = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
 
-const ACCIONES = ['ninguna', 'buscar_receta', 'otra_receta', 'cambiar_ingrediente', 'porciones', 'enviar_lista'];
+const ACCIONES = ['ninguna', 'buscar_receta', 'otra_receta', 'cambiar_ingrediente', 'sugerir_sustituto', 'porciones', 'enviar_lista'];
 const lista = (x) => (Array.isArray(x) ? x.map((s) => String(s).trim().toLowerCase()).filter(Boolean).slice(0, 15) : []);
 
 app.post('/chat', async (req, res) => {
@@ -94,6 +103,20 @@ app.post('/chat', async (req, res) => {
       if (contexto.personas) partes.push(`Cantidades para ${contexto.personas} personas`);
       if (Array.isArray(contexto.ingredientes) && contexto.ingredientes.length) partes.push(`Ingredientes que dijo tener: ${contexto.ingredientes.join(', ')}`);
       if (Array.isArray(contexto.noTiene) && contexto.noTiene.length) partes.push(`Ingredientes que NO tiene (nunca los propongas): ${contexto.noTiene.join(', ')}`);
+      const p = contexto.pendiente;
+      const tiposOk = ['elegir_ingrediente', 'elegir_sustituto'];
+      if (p && typeof p === 'object' && tiposOk.includes(p.tipo)) {
+        if (p.tipo === 'elegir_ingrediente') {
+          partes.push('Tema pendiente: el usuario está eligiendo qué ingrediente de la receta en pantalla quiere cambiar. Una respuesta corta es ese ingrediente, no una búsqueda nueva');
+        } else if (p.tipo === 'elegir_sustituto') {
+          const ing = typeof p.ingrediente === 'string' ? p.ingrediente.trim().slice(0, 60) : '';
+          partes.push(`Tema pendiente: el usuario está decidiendo con qué reemplazar ${ing || 'un ingrediente'} en la receta en pantalla. "sí", "ideas" o "cuál me recomiendas" significan que quieres SUSTITUTOS concretos, no una pregunta ni una receta nueva`);
+          const sugs = Array.isArray(p.sugerencias)
+            ? p.sugerencias.map((s) => String(s).trim().slice(0, 40)).filter(Boolean).slice(0, 6)
+            : [];
+          if (sugs.length) partes.push(`Sustitutos ya sugeridos: ${sugs.join(', ')}`);
+        }
+      }
       const d = contexto.detalle;
       if (d && typeof d === 'object') {
         const datos = [];
@@ -108,9 +131,9 @@ app.post('/chat', async (req, res) => {
     const messages = [
       { role: 'system', content: INSTRUCCION_SISTEMA + ctx },
       // Solo lo reciente, y las respuestas largas del asistente se recortan para que no "contagien" el estilo.
-      ...mensajes.slice(-6).map((m) => ({
+      ...mensajes.slice(-10).map((m) => ({
         role: m.esUsuario ? 'user' : 'assistant',
-        content: m.esUsuario ? String(m.texto ?? '').slice(0, 400) : resumirTexto(String(m.texto ?? ''), 160),
+        content: String(m.texto ?? '').slice(0, 400),
       })),
     ];
 
@@ -155,16 +178,26 @@ app.post('/chat', async (req, res) => {
     const json = extraerJson(crudo);
     if (!json) {
       // Si no vino JSON, se devuelve como charla normal.
-      return res.json({ texto: resumirTexto(crudo), accion: 'ninguna', ingredientes: [], excluir: [], porciones: null });
+      return res.json({ texto: resumirTexto(crudo), accion: 'ninguna', ingredientes: [], excluir: [], porciones: null, sugerencias: [] });
     }
 
     const porciones = Number(json.porciones);
+    let accion = ACCIONES.includes(json.accion) ? json.accion : 'ninguna';
+    const ingredientes = lista(json.ingredientes);
+    const sugerencias = lista(json.sugerencias);
+    let texto = resumirTexto(json.texto);
+    if (accion === 'sugerir_sustituto' && ingredientes.length === 0 && sugerencias.length === 0) {
+      accion = 'ninguna';
+      texto = texto || 'Dime con qué lo quieres cambiar y lo sustituyo en la receta.';
+    }
+    console.log('CHAT', { accion, modelo: MODELO });
     res.json({
-      texto: resumirTexto(json.texto),
-      accion: ACCIONES.includes(json.accion) ? json.accion : 'ninguna',
-      ingredientes: lista(json.ingredientes),
+      texto,
+      accion,
+      ingredientes,
       excluir: lista(json.excluir),
       porciones: Number.isFinite(porciones) && porciones > 0 ? Math.round(porciones) : null,
+      sugerencias: sugerencias.length ? sugerencias : (accion === 'sugerir_sustituto' ? ingredientes : []),
     });
   } catch (error) {
     console.log('ERROR EN /chat:', error);
