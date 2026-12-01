@@ -37,7 +37,7 @@ public class ControladorEstadoServicios {
         boolean ok;
         try {
             HttpClient cliente = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
-            HttpRequest peticion = HttpRequest.newBuilder(URI.create("https://cookly-chatbot.onrender.com/salud"))
+            HttpRequest peticion = HttpRequest.newBuilder(URI.create("https://cookly-chatbot-jf3m.onrender.com/salud"))
                     .timeout(Duration.ofSeconds(65)).GET().build();
             ok = cliente.send(peticion, HttpResponse.BodyHandlers.discarding()).statusCode() == 200;
         } catch (InterruptedException e) {
