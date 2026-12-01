@@ -249,71 +249,122 @@
   }
 
   function pintarServicios() {
-  var cont = $('servicios-estado');
-  if (!cont) return;
-  var t0 = performance.now();
-  json('/administracion/estado-servicios').then(function (d) {
-    var seg = ((performance.now() - t0) / 1000).toFixed(2);
-    var r = estado.resumen || {};
-    vaciar(cont);
-    cont.appendChild(el('h2', { texto: 'Servicios' }));
+    var cont = $('servicios-estado');
+    if (!cont) return;
+    var t0 = performance.now();
+    var ICONOS = {
+      api: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>',
+      bd: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>',
+      img: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 9"/></svg>',
+      mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 8l9 6 9-6"/></svg>',
+      chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M9 11h.01M12 11h.01M15 11h.01"/></svg>',
+      app: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>',
+      mant: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg>'
+    };
 
-    function fila(nombre, detalle, valor, ok, extra) {
-      var hijos = [
-        el('span', { clase: 'srv-punto' + (ok === false ? ' caido' : '') }),
-        el('div', { clase: 'srv-texto' }, [el('strong', { texto: nombre }), el('small', { texto: detalle })])
-      ];
-      hijos.push(extra || el('span', { clase: 'srv-valor', texto: valor }));
-      var f = el('div', { clase: 'srv-fila' }, hijos);
-      cont.appendChild(f);
-      return f;
-    }
+    json('/administracion/estado-servicios').then(function (d) {
+      var seg = ((performance.now() - t0) / 1000).toFixed(2);
+      var r = estado.resumen || {};
+      var mant = d.mantenimiento || { activo: false, minutosRestantes: 0 };
+      var todoBien = d.api.ok && d.baseDatos.ok && d.cloudinary.ok && d.correo.ok && !mant.activo;
+      vaciar(cont);
 
-    fila('API', 'Activa hace ' + minutosATexto(d.api.minutosActiva), seg + ' s', d.api.ok);
-    fila('Base de datos', 'PostgreSQL (Supabase)', d.baseDatos.ms + ' ms', d.baseDatos.ok);
-    fila('Cloudinary', 'Fotos de recetas', d.cloudinary.ok ? 'Configurado' : 'Falta la clave', d.cloudinary.ok);
-    fila('Correo', 'Recuperación de contraseña (Brevo)', d.correo.ok ? 'Configurado' : 'Falta la clave', d.correo.ok);
-
-    // Chatbot: solo se comprueba al pulsar el botón (si no, Render lo despierta y gasta horas)
-    var boton = el('button', { texto: 'Comprobar', type: 'button' });
-    var fc = fila('Chatbot', 'Se duerme si no se usa · sin comprobar', null, true, boton);
-    var punto = fc.querySelector('.srv-punto'), small = fc.querySelector('small');
-    punto.style.background = '#64748b';
-    boton.addEventListener('click', function () {
-      boton.disabled = true;
-      small.textContent = 'Despertando… puede tardar hasta 60 s';
-      var t1 = performance.now();
-      var ctl = new AbortController();
-      var corte = setTimeout(function () { ctl.abort(); }, 70000);
-      json('/administracion/estado-servicios/chatbot', { signal: ctl.signal })
-        .then(function (resp) {
-          var bien = resp.ok;
-          punto.style.background = bien ? '#22c55e' : '#ef4444';
-          small.textContent = bien ? 'Responde en ' + ((performance.now() - t1) / 1000).toFixed(1) + ' s' : 'Respondió con error';
+      cont.appendChild(el('div', { clase: 'sv-cab' }, [
+        el('h2', { texto: 'Servicios' }),
+        el('span', {
+          clase: 'sv-resumen' + (todoBien ? '' : ' mal'),
+          texto: mant.activo ? 'Web en mantenimiento' : (todoBien ? 'Todo operativo' : 'Revisar servicios')
         })
-        .catch(function () { punto.style.background = '#ef4444'; small.textContent = 'No responde'; })
-        .then(function () { clearTimeout(corte); boton.disabled = false; });
-    });
+      ]));
 
-    var enLinea = numero.format(r.enLineaAhora || 0) + ' en línea ahora · ' + numero.format(r.activosHoy || 0) + ' activos hoy';
-    fila('App', enLinea, 'vía API', true);
-    var mant = d.mantenimiento || { activo: false, minutosRestantes: 0 };
-    var botonM = el('button', { texto: mant.activo ? 'Desactivar' : 'Activar', type: 'button' });
-    fila('Mantenimiento', mant.activo ? 'Activo · se apaga solo en ' + mant.minutosRestantes + ' min' : 'Inactivo · la entrada web funciona normal', null, !mant.activo, botonM);
-    botonM.addEventListener('click', function () {
-      botonM.disabled = true;
-      json('/administracion/mantenimiento?activo=' + (!mant.activo) + '&minutos=30', { method: 'POST' })
-        .then(function () { pintarServicios(); })
-        .catch(function () { botonM.disabled = false; });
-    });
+      var lista = el('div', { clase: 'sv-lista' });
 
-  }).catch(function () {
-    vaciar(cont);
-    cont.appendChild(el('h2', { texto: 'Servicios' }));
-    cont.appendChild(el('p', { texto: 'No se pudo consultar el estado.' }));
-  });
-}
-function pintarResumen() {
+      function chip(texto, tipo) {
+        return el('span', { clase: 'sv-chip' + (tipo ? ' ' + tipo : ''), texto: texto });
+      }
+      function fila(icono, color, nombre, detalle, derecha, extraClase) {
+        var ic = el('span', { clase: 'sv-icono ' + color });
+        ic.innerHTML = ICONOS[icono];
+        var f = el('div', { clase: 'sv-fila' + (extraClase ? ' ' + extraClase : '') }, [
+          ic,
+          el('div', { clase: 'sv-texto' }, [el('strong', { texto: nombre }), el('small', { texto: detalle })]),
+          el('div', { clase: 'sv-der' }, derecha)
+        ]);
+        lista.appendChild(f);
+        return f;
+      }
+
+      fila('api', d.api.ok ? 'sv-verde' : 'sv-alerta', 'API', 'Activa hace ' + minutosATexto(d.api.minutosActiva),
+        [chip(seg + ' s'), chip(d.api.ok ? 'Operativa' : 'Con fallas', d.api.ok ? 'sv-ok' : 'sv-mal')]);
+      fila('bd', d.baseDatos.ok ? 'sv-verde' : 'sv-alerta', 'Base de datos', 'PostgreSQL (Supabase)',
+        [chip(d.baseDatos.ms + ' ms'), chip(d.baseDatos.ok ? 'Operativa' : 'Con fallas', d.baseDatos.ok ? 'sv-ok' : 'sv-mal')]);
+      fila('img', d.cloudinary.ok ? 'sv-amarillo' : 'sv-alerta', 'Cloudinary', 'Fotos de recetas',
+        [chip(d.cloudinary.ok ? 'Configurado' : 'Falta la clave', d.cloudinary.ok ? 'sv-ok' : 'sv-mal')]);
+      fila('mail', d.correo.ok ? 'sv-amarillo' : 'sv-alerta', 'Correo', 'Recuperaci\u00f3n de contrase\u00f1a (Brevo)',
+        [chip(d.correo.ok ? 'Configurado' : 'Falta la clave', d.correo.ok ? 'sv-ok' : 'sv-mal')]);
+      // Chatbot: solo se comprueba al pulsar el boton (si no, Render lo despierta y gasta horas)
+      var boton = el('button', { texto: 'Comprobar', type: 'button', clase: 'sv-btn sv-btn-oscuro' });
+      var fc = fila('chat', 'sv-rosa', 'Chatbot', 'Se duerme si no se usa \u00b7 sin comprobar', [boton]);
+      var icoC = fc.querySelector('.sv-icono'), small = fc.querySelector('small'), derC = fc.querySelector('.sv-der');
+      function chipsChat(lista2) {
+        var viejos = derC.querySelectorAll('.sv-chip');
+        for (var i = 0; i < viejos.length; i++) derC.removeChild(viejos[i]);
+        lista2.forEach(function (c) { derC.insertBefore(c, boton); });
+      }
+      boton.addEventListener('click', function () {
+        boton.disabled = true;
+        boton.textContent = 'Despertando\u2026';
+        small.textContent = 'Puede tardar hasta 60 s si estaba dormido';
+        var t1 = performance.now();
+        var ctl = new AbortController();
+        var corte = setTimeout(function () { ctl.abort(); }, 70000);
+        json('/administracion/estado-servicios/chatbot', { signal: ctl.signal })
+          .then(function (resp) {
+            var bien = resp.ok;
+            icoC.className = 'sv-icono ' + (bien ? 'sv-verde' : 'sv-alerta');
+            small.textContent = bien ? 'Despierto y respondiendo' : 'Respondi\u00f3 con error';
+            chipsChat(bien
+              ? [chip(((performance.now() - t1) / 1000).toFixed(1) + ' s'), chip('Responde', 'sv-ok')]
+              : [chip('Con error', 'sv-mal')]);
+          })
+          .catch(function () {
+            icoC.className = 'sv-icono sv-alerta';
+            small.textContent = 'No responde';
+            chipsChat([chip('Sin respuesta', 'sv-mal')]);
+          })
+          .then(function () {
+            clearTimeout(corte);
+            boton.disabled = false;
+            boton.textContent = 'Volver a comprobar';
+          });
+      });
+      var enLinea = numero.format(r.enLineaAhora || 0) + ' en l\u00ednea ahora \u00b7 ' + numero.format(r.activosHoy || 0) + ' activos hoy';
+      fila('app', 'sv-rosa', 'App m\u00f3vil', enLinea, [chip('v\u00eda API')]);
+
+      var botonM = el('button', {
+        texto: mant.activo ? 'Desactivar' : 'Activar', type: 'button',
+        clase: 'sv-btn ' + (mant.activo ? 'sv-btn-oscuro' : 'sv-btn-rosa')
+      });
+      fila('mant', mant.activo ? 'sv-blanco' : 'sv-verde', 'Mantenimiento',
+        mant.activo ? 'Activo \u00b7 se apaga solo en ' + mant.minutosRestantes + ' min' : 'Inactivo \u00b7 la entrada web funciona normal',
+        [chip(mant.activo ? 'Activo' : 'Inactivo'), botonM], mant.activo ? 'sv-activa' : '');
+      botonM.addEventListener('click', function () {
+        botonM.disabled = true;
+        botonM.textContent = 'Un momento\u2026';
+        json('/administracion/mantenimiento?activo=' + (!mant.activo) + '&minutos=30', { method: 'POST' })
+          .then(function () { pintarServicios(); })
+          .catch(function () { botonM.disabled = false; botonM.textContent = mant.activo ? 'Desactivar' : 'Activar'; });
+      });
+
+      cont.appendChild(lista);
+      cont.appendChild(el('p', { clase: 'sv-nota', texto: 'El modo mantenimiento solo cambia la entrada web. La app, la API y los monitores siguen funcionando, y se apaga solo a los 30 minutos.' }));
+    }).catch(function () {
+      vaciar(cont);
+      cont.appendChild(el('h2', { texto: 'Servicios' }));
+      cont.appendChild(el('p', { texto: 'No se pudo consultar el estado.' }));
+    });
+  }
+  function pintarResumen() {
     var r = estado.resumen, cont = $('cifras-resumen');
     vaciar(cont);
     cont.appendChild(cifra('Usuarios', numero.format(r.usuariosTotal), '+' + numero.format(r.usuariosNuevos7d) + ' esta semana'));

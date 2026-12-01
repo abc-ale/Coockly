@@ -527,3 +527,40 @@ td .acciones { flex-direction: column; align-items: stretch; min-width: 112px; }
 .srv-enlace:hover { background: rgba(128,128,128,.15); }
 [data-seccion="resumen"].rm-on > #servicios-estado.tarjeta { display: block !important; margin-top: 20px; padding: 18px 22px; }
 #servicios-estado h2 { margin: 0 0 8px; font-size: 14px; letter-spacing: .1em; text-transform: uppercase; opacity: .7; }
+/* ===== Servicios: diseno nuevo (sv-*) ===== */
+[data-seccion="resumen"].rm-on > #servicios-estado.tarjeta { padding: 22px !important; border-radius: 24px; background: #fff; border: 1px solid #F6DDE2; }
+#servicios-estado .sv-cab { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 14px; }
+#servicios-estado .sv-cab h2 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: 0; text-transform: none; color: #2A0F1F; }
+#servicios-estado .sv-resumen { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 999px; font-size: 12.5px; font-weight: 700; color: #2A0F1F; background: #C0E5A6; }
+#servicios-estado .sv-resumen::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #2A0F1F; }
+#servicios-estado .sv-resumen.mal { background: #FF4D82; }
+#servicios-estado .sv-lista { display: flex; flex-direction: column; gap: 8px; }
+#servicios-estado .sv-fila { display: grid; grid-template-columns: 40px 1fr auto; gap: 14px; align-items: center; padding: 11px 16px; border-radius: 16px; background: #FFF1EE; color: #2A0F1F; }
+#servicios-estado .sv-fila.sv-activa { background: #FF4D82; }
+#servicios-estado .sv-icono { width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #2A0F1F; }
+#servicios-estado .sv-icono svg { width: 20px; height: 20px; }
+#servicios-estado .sv-verde { background: #C0E5A6; }
+#servicios-estado .sv-amarillo { background: #FFD25F; }
+#servicios-estado .sv-rosa { background: #F7D9DE; }
+#servicios-estado .sv-blanco { background: #fff; }
+#servicios-estado .sv-alerta { background: #FF4D82; }
+#servicios-estado .sv-texto { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+#servicios-estado .sv-texto strong { font-size: 14px; font-weight: 700; }
+#servicios-estado .sv-texto small { font-size: 12px; color: #6E5160; }
+#servicios-estado .sv-activa .sv-texto small { color: #2A0F1F; }
+#servicios-estado .sv-der { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+#servicios-estado .sv-chip { padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; background: #fff; color: #2A0F1F; white-space: nowrap; }
+#servicios-estado .sv-chip.sv-ok { background: #C0E5A6; }
+#servicios-estado .sv-chip.sv-mal { background: #FF4D82; }
+#servicios-estado .sv-btn { height: 38px; padding: 0 20px; border: 0; border-radius: 999px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; transition: transform .1s, filter .15s; }
+#servicios-estado .sv-btn:hover { filter: brightness(1.12); }
+#servicios-estado .sv-btn:active { transform: scale(.97); }
+#servicios-estado .sv-btn:focus-visible { outline: 3px solid #FFD25F; outline-offset: 2px; }
+#servicios-estado .sv-btn:disabled { opacity: .65; cursor: wait; }
+#servicios-estado .sv-btn-oscuro { background: #2A0F1F; color: #fff; }
+#servicios-estado .sv-btn-rosa { background: #FF4D82; color: #2A0F1F; }
+#servicios-estado .sv-nota { margin: 12px 0 0; padding: 12px 16px; border-radius: 16px; background: #FFD25F; font-size: 12.5px; line-height: 1.5; font-weight: 500; color: #2A0F1F; }
+@media (max-width: 640px) {
+  #servicios-estado .sv-fila { grid-template-columns: 40px 1fr; }
+  #servicios-estado .sv-der { grid-column: 1 / -1; justify-content: flex-start; }
+}
