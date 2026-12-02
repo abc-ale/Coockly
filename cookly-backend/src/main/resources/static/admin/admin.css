@@ -589,3 +589,20 @@ td .acciones { flex-direction: column; align-items: stretch; min-width: 112px; }
 @media (max-width: 1100px) and (min-width: 761px) {
   .rm-s6x, #servicios-estado.sv-lado { grid-column: span 6; }
 }
+
+/* Calendario y Reportes arriba, lado a lado, cuando el panel es angosto */
+@media (max-width: 1180px) and (min-width: 761px) {
+  .rm-cols > :last-child { order: -1; display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
+}
+
+/* Calendario arriba v2 */
+@media (max-width: 1180px) {
+  .rm-cols > aside.rm-side { order: -1; display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
+}
+@media (max-width: 600px) {
+  .rm-cols > aside.rm-side { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Altura natural de las dos tarjetas de abajo */
+.rm-s6x, #servicios-estado.sv-lado { align-self: start; }
+.rm-s6x .rm-row { flex: 0 0 auto; }

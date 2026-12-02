@@ -285,7 +285,8 @@
     var main = h('div', 'rm-main');
     var g1 = h('div', 'rm-g12'); g1.appendChild(tarjetaUsuarios(r, ultimo.g90)); g1.appendChild(tarjetaUso(r, ultimo.g90));
     var g2 = h('div', 'rm-g12'); g2.appendChild(tarjetaCuentas(r)); g2.appendChild(tarjetaRecetas(r));
-    main.appendChild(g1); main.appendChild(g2); main.appendChild(tarjetaVistas(g));
+    var g3 = h('div', 'rm-g12'); g3.appendChild(tarjetaVistas(g));
+    main.appendChild(g1); main.appendChild(g2); main.appendChild(g3);
     var lado = h('aside', 'rm-side'); lado.appendChild(calendario(ultimo.g90)); lado.appendChild(tarjetaReportes(r, ultimo.rep));
     cols.appendChild(main); cols.appendChild(lado);
     raiz.appendChild(cols);

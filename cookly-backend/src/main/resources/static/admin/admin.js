@@ -2089,11 +2089,23 @@
   if (estado.sesion && estado.sesion.token) mostrarPanel(); else mostrarAcceso();
 })();
 ;(function () {
-  // Servicios al lado de "Recetas mas vistas" (media cuadricula cada una)
+  // Servicios al lado de "Recetas mas vistas" (v2: detecta la tarjeta por su titulo)
   var nodo = null;
-  function esVistas(c) {
-    var t = c.textContent || '';
-    return t.indexOf('Recetas m') !== -1 && t.indexOf('vistas') !== -1;
+  function hallarVistas(raiz) {
+    var todos = raiz.querySelectorAll('*');
+    for (var i = 0; i < todos.length; i++) {
+      var e = todos[i];
+      if (e.children.length) continue;
+      var t = (e.textContent || '').trim();
+      if (t.indexOf('Recetas m') === 0 && t.indexOf('vistas') !== -1 && t.length < 30) {
+        var p = e;
+        while (p && p !== raiz) {
+          if (p.parentNode && window.getComputedStyle(p.parentNode).display === 'grid') return p;
+          p = p.parentNode;
+        }
+      }
+    }
+    return null;
   }
   function ubicar() {
     var raiz = document.getElementById('resumen-mod');
@@ -2101,24 +2113,23 @@
     var serv = nodo || document.getElementById('servicios-estado');
     if (!serv) return;
     nodo = serv;
-    var vistas = raiz.querySelector('.rm-s6x');
-    if (!vistas) {
-      var cand = raiz.querySelectorAll('.rm-s12');
-      for (var i = 0; i < cand.length; i++) {
-        if (esVistas(cand[i])) { vistas = cand[i]; break; }
-      }
-      if (!vistas) return;
-      vistas.classList.remove('rm-s12');
-      vistas.classList.add('rm-s6x');
-    }
+    var vistas = hallarVistas(raiz);
+    if (!vistas) return;
+    var cols = window.getComputedStyle(vistas.parentNode).gridTemplateColumns.split(' ').length;
+    var mitad = 'span ' + Math.max(1, Math.round(cols / 2));
+    vistas.classList.add('rm-s6x');
+    vistas.style.gridColumn = mitad;
     serv.classList.add('sv-lado');
+    serv.style.gridColumn = mitad;
     if (vistas.nextSibling !== serv) vistas.parentNode.insertBefore(serv, vistas.nextSibling);
+    if (!serv.dataset.ubicado) { serv.dataset.ubicado = '1'; console.log('[servicios] colocado al lado de Recetas mas vistas'); }
   }
   function iniciar() {
     var raiz = document.getElementById('resumen-mod');
     if (!raiz) return;
     new MutationObserver(ubicar).observe(raiz, { childList: true, subtree: true });
     ubicar();
+    [400, 1200, 3000].forEach(function (ms) { setTimeout(ubicar, ms); });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
 })();
