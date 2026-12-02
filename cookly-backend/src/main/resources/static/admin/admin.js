@@ -2088,3 +2088,37 @@
   estado.sesion = leerSesion();
   if (estado.sesion && estado.sesion.token) mostrarPanel(); else mostrarAcceso();
 })();
+;(function () {
+  // Servicios al lado de "Recetas mas vistas" (media cuadricula cada una)
+  var nodo = null;
+  function esVistas(c) {
+    var t = c.textContent || '';
+    return t.indexOf('Recetas m') !== -1 && t.indexOf('vistas') !== -1;
+  }
+  function ubicar() {
+    var raiz = document.getElementById('resumen-mod');
+    if (!raiz) return;
+    var serv = nodo || document.getElementById('servicios-estado');
+    if (!serv) return;
+    nodo = serv;
+    var vistas = raiz.querySelector('.rm-s6x');
+    if (!vistas) {
+      var cand = raiz.querySelectorAll('.rm-s12');
+      for (var i = 0; i < cand.length; i++) {
+        if (esVistas(cand[i])) { vistas = cand[i]; break; }
+      }
+      if (!vistas) return;
+      vistas.classList.remove('rm-s12');
+      vistas.classList.add('rm-s6x');
+    }
+    serv.classList.add('sv-lado');
+    if (vistas.nextSibling !== serv) vistas.parentNode.insertBefore(serv, vistas.nextSibling);
+  }
+  function iniciar() {
+    var raiz = document.getElementById('resumen-mod');
+    if (!raiz) return;
+    new MutationObserver(ubicar).observe(raiz, { childList: true, subtree: true });
+    ubicar();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
+})();
