@@ -287,12 +287,17 @@
       var todoBien = d.api.ok && d.baseDatos.ok && d.cloudinary.ok && d.correo.ok && !mant.activo;
       vaciar(cont);
 
+      var actualizar = el('button', { type: 'button', clase: 'sv-btn sv-btn-oscuro', texto: 'Actualizar' });
+      actualizar.addEventListener('click', function () { pintarServicios(); });
       cont.appendChild(el('div', { clase: 'sv-cab' }, [
         el('h2', { texto: 'Servicios' }),
-        el('span', {
-          clase: 'sv-resumen' + (todoBien ? '' : ' mal'),
-          texto: mant.activo ? 'Web en mantenimiento' : (todoBien ? 'Todo operativo' : 'Revisar servicios')
-        })
+        el('div', { clase: 'sv-der' }, [
+          el('span', {
+            clase: 'sv-resumen' + (todoBien ? '' : ' mal'),
+            texto: mant.activo ? 'Web en mantenimiento' : (todoBien ? 'Todo operativo' : 'Revisar servicios')
+          }),
+          actualizar
+        ])
       ]));
 
       var lista = el('div', { clase: 'sv-lista' });
@@ -300,29 +305,48 @@
       function chip(texto, tipo) {
         return el('span', { clase: 'sv-chip' + (tipo ? ' ' + tipo : ''), texto: texto });
       }
-      function fila(icono, color, nombre, detalle, derecha, extraClase) {
+      function fila(icono, color, nombre, detalle, derecha, extraClase, ayuda) {
         var ic = el('span', { clase: 'sv-icono ' + color });
         ic.innerHTML = ICONOS[icono];
-        var f = el('div', { clase: 'sv-fila' + (extraClase ? ' ' + extraClase : '') }, [
+        var f = el('div', { clase: 'sv-fila' + (extraClase ? ' ' + extraClase : ''), tabindex: '0' }, [
           ic,
           el('div', { clase: 'sv-texto' }, [el('strong', { texto: nombre }), el('small', { texto: detalle })]),
-          el('div', { clase: 'sv-der' }, derecha)
+          el('div', { clase: 'sv-der' }, derecha),
+          el('p', { clase: 'sv-ayuda', texto: ayuda || detalle })
         ]);
+        f.setAttribute('aria-expanded', 'false');
+        function alternar(e) {
+          if (e.target.closest && e.target.closest('button')) return;
+          var abierta = f.classList.toggle('sv-abierta');
+          f.setAttribute('aria-expanded', abierta ? 'true' : 'false');
+        }
+        f.addEventListener('click', alternar);
+        f.addEventListener('keydown', function (e) {
+          if (e.key !== 'Enter' && e.key !== ' ') return;
+          if (e.target.closest && e.target.closest('button')) return;
+          e.preventDefault();
+          alternar(e);
+        });
         lista.appendChild(f);
         return f;
       }
 
       fila('api', d.api.ok ? 'sv-verde' : 'sv-alerta', 'API', 'Activa hace ' + minutosATexto(d.api.minutosActiva) + ' · ' + seg + ' s',
-        [chip(d.api.ok ? 'Operativa' : 'Con fallas', d.api.ok ? 'sv-ok' : 'sv-mal')]);
+        [chip(d.api.ok ? 'Operativa' : 'Con fallas', d.api.ok ? 'sv-ok' : 'sv-mal')], '',
+        'El panel y la app hablan con este servicio. Esta consulta tardó ' + seg + ' s.');
       fila('bd', d.baseDatos.ok ? 'sv-verde' : 'sv-alerta', 'Base de datos', 'PostgreSQL · ' + d.baseDatos.ms + ' ms',
-        [chip(d.baseDatos.ok ? 'Operativa' : 'Con fallas', d.baseDatos.ok ? 'sv-ok' : 'sv-mal')]);
+        [chip(d.baseDatos.ok ? 'Operativa' : 'Con fallas', d.baseDatos.ok ? 'sv-ok' : 'sv-mal')], '',
+        'Supabase respondió en ' + d.baseDatos.ms + ' ms. Ahí están las recetas, los usuarios y los reportes.');
       fila('img', d.cloudinary.ok ? 'sv-amarillo' : 'sv-alerta', 'Cloudinary', 'Fotos de recetas',
-        [chip(d.cloudinary.ok ? 'Configurado' : 'Falta la clave', d.cloudinary.ok ? 'sv-ok' : 'sv-mal')]);
+        [chip(d.cloudinary.ok ? 'Configurado' : 'Falta la clave', d.cloudinary.ok ? 'sv-ok' : 'sv-mal')], '',
+        d.cloudinary.ok ? 'La clave está puesta. Las fotos de las recetas se guardan en Cloudinary.' : 'Falta la clave de Cloudinary. Las fotos nuevas no se van a guardar.');
       fila('mail', d.correo.ok ? 'sv-amarillo' : 'sv-alerta', 'Correo', 'Recuperación de contraseña (Brevo)',
-        [chip(d.correo.ok ? 'Configurado' : 'Falta la clave', d.correo.ok ? 'sv-ok' : 'sv-mal')]);
+        [chip(d.correo.ok ? 'Configurado' : 'Falta la clave', d.correo.ok ? 'sv-ok' : 'sv-mal')], '',
+        d.correo.ok ? 'Brevo puede enviar el enlace para recuperar la contraseña.' : 'Falta la clave de Brevo. El correo de recuperación no va a salir.');
       // Chatbot: solo se comprueba al pulsar el boton (si no, Render lo despierta y gasta horas)
       var boton = el('button', { texto: 'Comprobar', type: 'button', clase: 'sv-btn sv-btn-oscuro' });
-      var fc = fila('chat', 'sv-rosa', 'Chatbot', 'Se duerme si no se usa \u00b7 sin comprobar', [boton]);
+      var fc = fila('chat', 'sv-rosa', 'Chatbot', 'Se duerme si no se usa · sin comprobar', [boton], '',
+        'Está dormido para no gastar horas de Render. Comprobar lo despierta y puede tardar hasta un minuto.');
       var icoC = fc.querySelector('.sv-icono'), small = fc.querySelector('small'), derC = fc.querySelector('.sv-der');
       function chipsChat(lista2) {
         var viejos = derC.querySelectorAll('.sv-chip');
@@ -356,16 +380,18 @@
             boton.textContent = 'Volver a comprobar';
           });
       });
-      var enLinea = numero.format(r.enLineaAhora || 0) + ' en l\u00ednea ahora \u00b7 ' + numero.format(r.activosHoy || 0) + ' activos hoy';
-      fila('app', 'sv-rosa', 'App m\u00f3vil', enLinea, [chip('v\u00eda API')]);
+      var enLinea = numero.format(r.enLineaAhora || 0) + ' en línea ahora · ' + numero.format(r.activosHoy || 0) + ' activos hoy';
+      fila('app', 'sv-rosa', 'App móvil', enLinea, [chip('vía API')], '',
+        'Ahora hay ' + numero.format(r.enLineaAhora || 0) + ' personas con la app abierta y ' + numero.format(r.activosHoy || 0) + ' que la usaron hoy.');
 
       var botonM = el('button', {
         texto: mant.activo ? 'Desactivar' : 'Activar', type: 'button',
         clase: 'sv-btn ' + (mant.activo ? 'sv-btn-oscuro' : 'sv-btn-rosa')
       });
       fila('mant', mant.activo ? 'sv-blanco' : 'sv-verde', 'Mantenimiento',
-        mant.activo ? 'Activo \u00b7 se apaga solo en ' + mant.minutosRestantes + ' min' : 'Inactivo \u00b7 la entrada web funciona normal',
-        [chip(mant.activo ? 'Activo' : 'Inactivo'), botonM], mant.activo ? 'sv-activa' : '');
+        mant.activo ? 'Activo · se apaga solo en ' + mant.minutosRestantes + ' min' : 'Inactivo · la entrada web funciona',
+        [botonM], mant.activo ? 'sv-activa' : '',
+        'Activarlo solo cambia la entrada web. La app y la API siguen, y se apaga solo a los 30 minutos.');
       botonM.addEventListener('click', function () {
         botonM.disabled = true;
         botonM.textContent = 'Un momento\u2026';
