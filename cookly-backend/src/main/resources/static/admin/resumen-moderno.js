@@ -198,19 +198,26 @@
   // ---- tarjeta: recetas más vistas
   function tarjetaVistas(g) {
     var ver = h('a', 'rm-ver', 'Ver todas'); ver.href = '#recetas';
-    var t = tarjeta('rm-w rm-s12', 'Recetas más vistas', ver);
+    var t = tarjeta('rm-w rm-par-card', 'Recetas más vistas', ver);
     var lista = (g.topRecetasVistas || []).slice(0, 5);
-    if (!lista.length) { t.appendChild(h('p', 'rm-vacio', 'Todavía no hay vistas registradas.')); return t; }
-    var colores = ['#FFD666', '#BFE4A5', '#F6DADD'];
+    var caja = h('div', 'rm-lista');
+    if (!lista.length) {
+      caja.appendChild(h('p', 'rm-vacio', 'Todavía no hay vistas registradas.'));
+      t.appendChild(caja);
+      return t;
+    }
+    var fondos = ['#FFD666', '#F6DADD', '#BFE4A5', '#FFF1EE', '#FFF1EE'];
     lista.forEach(function (x, i) {
-      var fila = h('div', 'rm-row' + (i === 0 ? ' rm-top' : ''));
-      var nombre = String(x.nombre || '');
-      var av = h('span', 'rm-av', (nombre.charAt(0) || '?').toUpperCase()); av.style.background = colores[i % colores.length];
+      var fila = h('div', 'rm-row');
+      var nombre = String(x.nombre || 'Sin nombre');
+      var av = h('span', 'rm-av rm-puesto', String(i + 1));
+      av.style.background = fondos[i] || '#FFF1EE';
       fila.appendChild(av);
       fila.appendChild(h('div', 'rm-n', nombre));
       fila.appendChild(h('span', 'rm-pv', num.format(x.valor) + (Number(x.valor) === 1 ? ' vista' : ' vistas')));
-      t.appendChild(fila);
+      caja.appendChild(fila);
     });
+    t.appendChild(caja);
     return t;
   }
 
@@ -276,17 +283,26 @@
     return nombre ? base + ', ' + nombre : base;
   }
 
+  function tomarServicios() {
+    var serv = document.getElementById('servicios-estado');
+    if (serv && serv.parentNode) serv.parentNode.removeChild(serv);
+    return serv;
+  }
+
   function render() {
     var raiz = document.getElementById('resumen-mod');
     if (!raiz || !ultimo) return;
+    var serv = tomarServicios();
     var r = ultimo.r, g = ultimo.g;
     vaciar(raiz);
     var cols = h('div', 'rm-cols');
     var main = h('div', 'rm-main');
     var g1 = h('div', 'rm-g12'); g1.appendChild(tarjetaUsuarios(r, ultimo.g90)); g1.appendChild(tarjetaUso(r, ultimo.g90));
     var g2 = h('div', 'rm-g12'); g2.appendChild(tarjetaCuentas(r)); g2.appendChild(tarjetaRecetas(r));
-    var g3 = h('div', 'rm-g12'); g3.appendChild(tarjetaVistas(g));
-    main.appendChild(g1); main.appendChild(g2); main.appendChild(g3);
+    var par = h('div', 'rm-par');
+    par.appendChild(tarjetaVistas(g));
+    if (serv) { serv.classList.add('sv-lado'); par.appendChild(serv); }
+    main.appendChild(g1); main.appendChild(g2); main.appendChild(par);
     var lado = h('aside', 'rm-side'); lado.appendChild(calendario(ultimo.g90)); lado.appendChild(tarjetaReportes(r, ultimo.rep));
     cols.appendChild(main); cols.appendChild(lado);
     raiz.appendChild(cols);
@@ -516,10 +532,14 @@
   };
 
   // Mientras llegan los datos se muestra un esqueleto (y no el Resumen anterior).
-  function esqueleto(id, seccion, cajas) {
+  function esqueleto(id, seccion) {
     var raiz = document.getElementById(id), sec = document.querySelector('[data-seccion="' + seccion + '"]');
     if (!raiz || !sec) return;
-    sec.classList.add('rm-on');  // oculta el contenido viejo hasta que lleguen los datos
+    sec.classList.add('rm-on');
+    if (raiz.childElementCount) return;
+    var sk = h('div', 'rm-sk');
+    for (var i = 0; i < 4; i++) sk.appendChild(h('div', 'rm-sk-b'));
+    raiz.appendChild(sk);
   }
   esqueleto('resumen-mod', 'resumen', ['rm-sk-y', 'rm-sk-p', 'rm-sk-g2', 'rm-sk-h']);
   esqueleto('uso-mod', 'uso', ['rm-sk-y', 'rm-sk-g2', 'rm-sk-p', 'rm-sk-h']);

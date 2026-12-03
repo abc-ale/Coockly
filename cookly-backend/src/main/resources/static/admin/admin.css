@@ -564,31 +564,21 @@ td .acciones { flex-direction: column; align-items: stretch; min-width: 112px; }
   #servicios-estado .sv-fila { grid-template-columns: 40px 1fr; }
   #servicios-estado .sv-der { grid-column: 1 / -1; justify-content: flex-start; }
 }
-/* ===== Servicios al lado de Recetas mas vistas ===== */
-.rm-s6x { grid-column: span 6; display: flex; flex-direction: column; }
-.rm-s6x .rm-row { flex: 1 1 0; }
-#servicios-estado.sv-lado { grid-column: span 6; display: flex !important; flex-direction: column; margin: 0 !important; padding: 22px !important; background: #fff; border: 1px solid #F6DDE2; border-radius: 24px; container-type: inline-size; }
-#servicios-estado.sv-lado .sv-cab h2 { font-size: 19px; }
-#servicios-estado.sv-lado .sv-lista { flex: 1; gap: 6px; }
-#servicios-estado.sv-lado .sv-fila { flex: 1 1 0; padding: 6px 14px; grid-template-columns: 34px 1fr auto; gap: 12px; border-radius: 14px; }
-#servicios-estado.sv-lado .sv-icono { width: 34px; height: 34px; }
-#servicios-estado.sv-lado .sv-icono svg { width: 17px; height: 17px; }
-#servicios-estado.sv-lado .sv-texto strong { font-size: 13.5px; }
-#servicios-estado.sv-lado .sv-texto small { font-size: 11.5px; }
-#servicios-estado.sv-lado .sv-chip { padding: 4px 10px; font-size: 11.5px; }
-#servicios-estado.sv-lado .sv-btn { height: 32px; padding: 0 14px; font-size: 12px; }
-#servicios-estado.sv-lado .sv-nota { margin-top: 10px; padding: 10px 14px; font-size: 12px; }
-@container (max-width: 520px) {
-  #servicios-estado.sv-lado .sv-fila { grid-template-columns: 34px 1fr; }
-  #servicios-estado.sv-lado .sv-der { grid-column: 1 / -1; justify-content: flex-start; }
-}
-@media (max-width: 1100px) {
-  .rm-s6x, #servicios-estado.sv-lado { grid-column: span 12; }
-}
-/* Servicios al lado tambien con zoom alto */
-@media (max-width: 1100px) and (min-width: 761px) {
-  .rm-s6x, #servicios-estado.sv-lado { grid-column: span 6; }
-}
+/* Servicios comparte fila y ritmo con Recetas más vistas */
+#servicios-estado.sv-lado { display: flex !important; flex-direction: column; margin: 0 !important; padding: 22px 24px !important; background: #fff; border: 1px solid #F3D9DC; border-radius: 28px; min-width: 0; }
+#servicios-estado.sv-lado .sv-cab { margin: 0 0 12px; min-height: 32px; }
+#servicios-estado.sv-lado .sv-cab h2 { font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 21px; letter-spacing: 0; text-transform: none; }
+#servicios-estado.sv-lado .sv-lista { display: flex; flex-direction: column; gap: 8px; }
+#servicios-estado.sv-lado .sv-fila { flex: 0 0 auto; min-height: 58px; padding: 8px 12px; grid-template-columns: 38px minmax(0, 1fr) auto; gap: 12px; border-radius: 18px; background: #FFF6F4; }
+#servicios-estado.sv-lado .sv-icono { width: 38px; height: 38px; }
+#servicios-estado.sv-lado .sv-icono svg { width: 18px; height: 18px; }
+#servicios-estado.sv-lado .sv-texto strong { font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#servicios-estado.sv-lado .sv-texto small { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#servicios-estado.sv-lado .sv-der { flex-wrap: nowrap; }
+#servicios-estado.sv-lado .sv-chip { min-width: 96px; text-align: center; }
+#servicios-estado.sv-lado .sv-btn { height: 32px; padding: 0 14px; font-size: 12.5px; }
+#servicios-estado.sv-lado .sv-nota { margin-top: auto; }
+#servicios-estado .sv-espera { margin: 8px 0 0; color: #6E5160; font-size: 13px; }
 
 /* Calendario y Reportes arriba, lado a lado, cuando el panel es angosto */
 @media (max-width: 1180px) and (min-width: 761px) {
@@ -603,6 +593,3 @@ td .acciones { flex-direction: column; align-items: stretch; min-width: 112px; }
   .rm-cols > aside.rm-side { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* Altura natural de las dos tarjetas de abajo */
-.rm-s6x, #servicios-estado.sv-lado { align-self: start; }
-.rm-s6x .rm-row { flex: 0 0 auto; }
