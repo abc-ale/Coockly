@@ -196,10 +196,12 @@
     $('subtitulo-seccion').textContent = SECCIONES[s].sub;
     $('selector-rango').hidden = s !== 'uso';
     document.title = SECCIONES[s].titulo + ' · Cookly';
-    // Todas las pantallas esperan a sus datos y aparecen completas de una sola vez (sin ver la tabla vacía).
-    document.body.classList.add('rm-espera');
+    var yaVisible = (s === 'resumen' && document.querySelector('#resumen-mod .rm-cols'))
+      || (s === 'uso' && document.querySelector('#uso-mod .rm-kpis'));
+    if (yaVisible) document.body.classList.remove('rm-espera');
+    else document.body.classList.add('rm-espera');
     var marca = (estado.marcaEspera = (estado.marcaEspera || 0) + 1);
-    setTimeout(function () { if (estado.marcaEspera === marca) document.body.classList.remove('rm-espera'); }, 8000);
+    setTimeout(function () { if (estado.marcaEspera === marca) document.body.classList.remove('rm-espera'); }, 4000);
     cargarSeccion(s);
   }
 
@@ -221,7 +223,12 @@
   function cargarSeccion(s) {
     var tarea;
     if (s === 'resumen' || s === 'uso') precargar(s);
-    if (s === 'resumen') tarea = Promise.all([cargarResumen(), cargarGraficas()]).then(function () { pintarResumen(); pintarServicios(); });
+    if (s === 'resumen') {
+      var pRes = cargarResumen();
+      var pGraf = cargarGraficas();
+      pRes.then(function () { if (estado.seccionActual === 'resumen') pintarServicios(); });
+      tarea = Promise.all([pRes, pGraf]).then(pintarResumen);
+    }
     else if (s === 'uso') tarea = Promise.all([cargarResumen(), cargarGraficas()]).then(pintarUso);
     else if (s === 'usuarios') tarea = cargarUsuarios();
     else if (s === 'reportes-comunidad') tarea = cargarReportesComunidad();
@@ -251,6 +258,14 @@
   function pintarServicios() {
     var cont = $('servicios-estado');
     if (!cont) return;
+    if (!cont.querySelector('.sv-lista')) {
+      vaciar(cont);
+      cont.appendChild(el('div', { clase: 'sv-cab' }, [
+        el('h2', { texto: 'Servicios' }),
+        el('span', { clase: 'sv-resumen', texto: 'Consultando' })
+      ]));
+      cont.appendChild(el('p', { clase: 'sv-espera', texto: 'Revisando la API, la base de datos y el correo.' }));
+    }
     var t0 = performance.now();
     var ICONOS = {
       api: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>',
@@ -294,13 +309,13 @@
         return f;
       }
 
-      fila('api', d.api.ok ? 'sv-verde' : 'sv-alerta', 'API', 'Activa hace ' + minutosATexto(d.api.minutosActiva),
-        [chip(seg + ' s'), chip(d.api.ok ? 'Operativa' : 'Con fallas', d.api.ok ? 'sv-ok' : 'sv-mal')]);
-      fila('bd', d.baseDatos.ok ? 'sv-verde' : 'sv-alerta', 'Base de datos', 'PostgreSQL (Supabase)',
-        [chip(d.baseDatos.ms + ' ms'), chip(d.baseDatos.ok ? 'Operativa' : 'Con fallas', d.baseDatos.ok ? 'sv-ok' : 'sv-mal')]);
+      fila('api', d.api.ok ? 'sv-verde' : 'sv-alerta', 'API', 'Activa hace ' + minutosATexto(d.api.minutosActiva) + ' · ' + seg + ' s',
+        [chip(d.api.ok ? 'Operativa' : 'Con fallas', d.api.ok ? 'sv-ok' : 'sv-mal')]);
+      fila('bd', d.baseDatos.ok ? 'sv-verde' : 'sv-alerta', 'Base de datos', 'PostgreSQL · ' + d.baseDatos.ms + ' ms',
+        [chip(d.baseDatos.ok ? 'Operativa' : 'Con fallas', d.baseDatos.ok ? 'sv-ok' : 'sv-mal')]);
       fila('img', d.cloudinary.ok ? 'sv-amarillo' : 'sv-alerta', 'Cloudinary', 'Fotos de recetas',
         [chip(d.cloudinary.ok ? 'Configurado' : 'Falta la clave', d.cloudinary.ok ? 'sv-ok' : 'sv-mal')]);
-      fila('mail', d.correo.ok ? 'sv-amarillo' : 'sv-alerta', 'Correo', 'Recuperaci\u00f3n de contrase\u00f1a (Brevo)',
+      fila('mail', d.correo.ok ? 'sv-amarillo' : 'sv-alerta', 'Correo', 'Recuperación de contraseña (Brevo)',
         [chip(d.correo.ok ? 'Configurado' : 'Falta la clave', d.correo.ok ? 'sv-ok' : 'sv-mal')]);
       // Chatbot: solo se comprueba al pulsar el boton (si no, Render lo despierta y gasta horas)
       var boton = el('button', { texto: 'Comprobar', type: 'button', clase: 'sv-btn sv-btn-oscuro' });
@@ -400,9 +415,12 @@
       { nombre: 'Inactivas', valor: r.usuariosInactivos, color: color('--borde-fuerte') }
     ]);
     if (window.CooklyResumen) {
-      Promise.all([estado.pre.rec, estado.pre.com, estado.pre.largas]).then(function (c) {
-        window.CooklyResumen.pintar(r, g, estado.dias, { recetas: c[0], comunidad: c[1] }, c[2]);
-      }).catch(function () { if (window.CooklyFallo) window.CooklyFallo('resumen'); });
+      var generacion = (estado.genResumen = (estado.genResumen || 0) + 1);
+      window.CooklyResumen.pintar(r, g, estado.dias, { recetas: 0, comunidad: 0 }, g);
+      Promise.all([estado.pre.com, estado.pre.largas]).then(function (c) {
+        if (generacion !== estado.genResumen || estado.seccionActual !== 'resumen' || estado.graficas !== g) return;
+        window.CooklyResumen.pintar(r, g, estado.dias, { recetas: 0, comunidad: c[0] || 0 }, c[1] || g);
+      }).catch(function () { /* el resumen ya está en pantalla */ });
     }
   }
 
@@ -2087,49 +2105,4 @@
   iniciarEventos();
   estado.sesion = leerSesion();
   if (estado.sesion && estado.sesion.token) mostrarPanel(); else mostrarAcceso();
-})();
-;(function () {
-  // Servicios al lado de "Recetas mas vistas" (v2: detecta la tarjeta por su titulo)
-  var nodo = null;
-  function hallarVistas(raiz) {
-    var todos = raiz.querySelectorAll('*');
-    for (var i = 0; i < todos.length; i++) {
-      var e = todos[i];
-      if (e.children.length) continue;
-      var t = (e.textContent || '').trim();
-      if (t.indexOf('Recetas m') === 0 && t.indexOf('vistas') !== -1 && t.length < 30) {
-        var p = e;
-        while (p && p !== raiz) {
-          if (p.parentNode && window.getComputedStyle(p.parentNode).display === 'grid') return p;
-          p = p.parentNode;
-        }
-      }
-    }
-    return null;
-  }
-  function ubicar() {
-    var raiz = document.getElementById('resumen-mod');
-    if (!raiz) return;
-    var serv = nodo || document.getElementById('servicios-estado');
-    if (!serv) return;
-    nodo = serv;
-    var vistas = hallarVistas(raiz);
-    if (!vistas) return;
-    var cols = window.getComputedStyle(vistas.parentNode).gridTemplateColumns.split(' ').length;
-    var mitad = 'span ' + Math.max(1, Math.round(cols / 2));
-    vistas.classList.add('rm-s6x');
-    vistas.style.gridColumn = mitad;
-    serv.classList.add('sv-lado');
-    serv.style.gridColumn = mitad;
-    if (vistas.nextSibling !== serv) vistas.parentNode.insertBefore(serv, vistas.nextSibling);
-    if (!serv.dataset.ubicado) { serv.dataset.ubicado = '1'; console.log('[servicios] colocado al lado de Recetas mas vistas'); }
-  }
-  function iniciar() {
-    var raiz = document.getElementById('resumen-mod');
-    if (!raiz) return;
-    new MutationObserver(ubicar).observe(raiz, { childList: true, subtree: true });
-    ubicar();
-    [400, 1200, 3000].forEach(function (ms) { setTimeout(ubicar, ms); });
-  }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
 })();
