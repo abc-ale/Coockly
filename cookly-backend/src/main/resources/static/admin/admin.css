@@ -565,11 +565,11 @@ td .acciones { flex-direction: column; align-items: stretch; min-width: 112px; }
   #servicios-estado .sv-der { grid-column: 1 / -1; justify-content: flex-start; }
 }
 /* Servicios comparte fila y ritmo con Recetas más vistas */
-#servicios-estado.sv-lado { display: flex !important; flex-direction: column; width: 100%; min-width: 0; margin: 0 !important; padding: 22px 24px !important; background: #F6DADD; border: 1px solid #E7B7C0; border-radius: 28px; grid-column: auto !important; }
+#servicios-estado.sv-lado { display: flex !important; flex-direction: column; width: 100% !important; max-width: none !important; min-width: 0; margin: 0 !important; padding: 22px 24px !important; background: #B7E39A !important; border: 1px solid #8FCB6A; border-radius: 28px; grid-column: auto !important; }
 #servicios-estado.sv-lado .sv-cab { margin: 0 0 12px; min-height: 32px; flex: none; }
 #servicios-estado.sv-lado .sv-cab h2 { font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 21px; letter-spacing: 0; text-transform: none; }
-#servicios-estado.sv-lado .sv-lista { display: flex; flex-direction: column; gap: 8px; flex: 1 1 auto; }
-#servicios-estado.sv-lado .sv-fila { flex: 1 1 0; min-height: 58px; padding: 8px 12px; grid-template-columns: 38px minmax(0, 1fr) auto; gap: 12px; border-radius: 18px; background: #fff; cursor: pointer; transition: background .15s, transform .15s, box-shadow .15s; }
+#servicios-estado.sv-lado .sv-lista { display: flex; flex-direction: column; gap: 8px; flex: 0 0 auto; width: 100%; }
+#servicios-estado.sv-lado .sv-fila { flex: 0 0 auto; min-height: 52px; padding: 8px 12px; grid-template-columns: 38px minmax(0, 1fr) auto; gap: 12px; border-radius: 18px; background: #fff; cursor: pointer; transition: background .15s, transform .15s, box-shadow .15s; }
 #servicios-estado.sv-lado .sv-fila:hover { background: #FFF6F4; transform: translateY(-1px); }
 #servicios-estado.sv-lado .sv-fila:focus-visible { outline: 3px solid #FFD25F; outline-offset: 2px; }
 #servicios-estado.sv-lado .sv-fila.sv-abierta { background: #fff; box-shadow: inset 0 0 0 2px #FF4D82; }

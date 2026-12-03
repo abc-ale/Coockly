@@ -301,7 +301,9 @@
     var g2 = h('div', 'rm-g12'); g2.appendChild(tarjetaCuentas(r)); g2.appendChild(tarjetaRecetas(r));
     var par = h('div', 'rm-par');
     par.appendChild(tarjetaVistas(g));
-    if (serv) { serv.classList.add('sv-lado'); par.appendChild(serv); }
+    if (serv) { serv.classList.add('sv-lado'); serv.style.backgroundColor = '#B7E39A'; par.appendChild(serv); }
+    par.style.gridColumn = '1 / -1';
+    par.style.width = '100%';
     main.appendChild(g1); main.appendChild(g2);
     var lado = h('aside', 'rm-side'); lado.appendChild(calendario(ultimo.g90)); lado.appendChild(tarjetaReportes(r, ultimo.rep));
     cols.appendChild(main); cols.appendChild(lado); cols.appendChild(par);
