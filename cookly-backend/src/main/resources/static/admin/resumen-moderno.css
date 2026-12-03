@@ -34,9 +34,12 @@
 .rm-pv { background: #fff; border-radius: 999px; font-size: 13px; font-weight: 700; padding: 6px 14px; flex: none; }
 .rm-ver { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: 999px; background: #FFF1EE; font-size: 13px; font-weight: 700; color: #2B1020; text-decoration: none; }
 .rm-ver:hover { background: #F6DADD; }
-.rm-par { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: stretch; margin-bottom: 18px; }
+.rm-main { min-width: 0; }
+.rm-par { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: stretch; width: 100%; margin-bottom: 18px; }
+.rm-par > * { width: 100%; min-width: 0; max-width: none; justify-self: stretch; box-sizing: border-box; }
 .rm-par-card { display: flex; flex-direction: column; min-width: 0; }
-.rm-lista { display: flex; flex-direction: column; gap: 8px; }
+.rm-lista, .rm-par .sv-lista { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.rm-par .rm-row, .rm-par .sv-fila { width: 100%; max-width: none; box-sizing: border-box; }
 .rm-par-card .rm-row { margin: 0; min-height: 58px; background: #FFF6F4; }
 .rm-par-card .rm-puesto { font-family: 'Fredoka', sans-serif; font-size: 16px; font-weight: 600; }
 .rm-par-card .rm-pv { min-width: 92px; text-align: center; }
