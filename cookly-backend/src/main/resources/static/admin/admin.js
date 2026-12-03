@@ -356,7 +356,7 @@
       boton.addEventListener('click', function () {
         boton.disabled = true;
         boton.textContent = 'Despertando\u2026';
-        small.textContent = 'Puede tardar hasta 60 s si estaba dormido';
+        small.textContent = 'Puede tardar un minuto';
         var t1 = performance.now();
         var ctl = new AbortController();
         var corte = setTimeout(function () { ctl.abort(); }, 70000);
@@ -364,9 +364,9 @@
           .then(function (resp) {
             var bien = resp.ok;
             icoC.className = 'sv-icono ' + (bien ? 'sv-verde' : 'sv-alerta');
-            small.textContent = bien ? 'Despierto y respondiendo' : 'Respondi\u00f3 con error';
+            small.textContent = bien ? 'Despierto' : 'Respondió con error';
             chipsChat(bien
-              ? [chip(((performance.now() - t1) / 1000).toFixed(1) + ' s'), chip('Responde', 'sv-ok')]
+              ? [chip(((performance.now() - t1) / 1000).toFixed(1) + ' s', 'sv-ok')]
               : [chip('Con error', 'sv-mal')]);
           })
           .catch(function () {
@@ -377,7 +377,7 @@
           .then(function () {
             clearTimeout(corte);
             boton.disabled = false;
-            boton.textContent = 'Volver a comprobar';
+            boton.textContent = 'Otra vez';
           });
       });
       var enLinea = numero.format(r.enLineaAhora || 0) + ' en línea ahora · ' + numero.format(r.activosHoy || 0) + ' activos hoy';
