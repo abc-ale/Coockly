@@ -531,15 +531,11 @@
     }
   };
 
-  // Mientras llegan los datos se muestra un esqueleto (y no el Resumen anterior).
+  // No se dibujan cajas vacías: el panel sigue oculto hasta que el dashboard está completo.
   function esqueleto(id, seccion) {
-    var raiz = document.getElementById(id), sec = document.querySelector('[data-seccion="' + seccion + '"]');
-    if (!raiz || !sec) return;
+    var sec = document.querySelector('[data-seccion="' + seccion + '"]');
+    if (!sec || !document.getElementById(id)) return;
     sec.classList.add('rm-on');
-    if (raiz.childElementCount) return;
-    var sk = h('div', 'rm-sk');
-    for (var i = 0; i < 4; i++) sk.appendChild(h('div', 'rm-sk-b'));
-    raiz.appendChild(sk);
   }
   esqueleto('resumen-mod', 'resumen', ['rm-sk-y', 'rm-sk-p', 'rm-sk-g2', 'rm-sk-h']);
   esqueleto('uso-mod', 'uso', ['rm-sk-y', 'rm-sk-g2', 'rm-sk-p', 'rm-sk-h']);
