@@ -302,9 +302,9 @@
     var par = h('div', 'rm-par');
     par.appendChild(tarjetaVistas(g));
     if (serv) { serv.classList.add('sv-lado'); par.appendChild(serv); }
-    main.appendChild(g1); main.appendChild(g2); main.appendChild(par);
+    main.appendChild(g1); main.appendChild(g2);
     var lado = h('aside', 'rm-side'); lado.appendChild(calendario(ultimo.g90)); lado.appendChild(tarjetaReportes(r, ultimo.rep));
-    cols.appendChild(main); cols.appendChild(lado);
+    cols.appendChild(main); cols.appendChild(lado); cols.appendChild(par);
     raiz.appendChild(cols);
   }
 
