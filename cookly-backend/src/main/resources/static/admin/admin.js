@@ -201,7 +201,10 @@
     if (yaVisible) document.body.classList.remove('rm-espera');
     else document.body.classList.add('rm-espera');
     var marca = (estado.marcaEspera = (estado.marcaEspera || 0) + 1);
-    setTimeout(function () { if (estado.marcaEspera === marca) document.body.classList.remove('rm-espera'); }, 4000);
+    setTimeout(function () {
+      if (estado.marcaEspera !== marca) return;
+      if (document.querySelector('#resumen-mod .rm-cols, #uso-mod .rm-kpis, [data-seccion="usuarios"]:not([hidden]) table')) document.body.classList.remove('rm-espera');
+    }, 12000);
     cargarSeccion(s);
   }
 
