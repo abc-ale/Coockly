@@ -565,7 +565,7 @@ td .acciones { flex-direction: column; align-items: stretch; min-width: 112px; }
   #servicios-estado .sv-der { grid-column: 1 / -1; justify-content: flex-start; }
 }
 /* Servicios comparte fila y ritmo con Recetas más vistas */
-#servicios-estado.sv-lado { display: flex !important; flex-direction: column; margin: 0 !important; padding: 22px 24px !important; background: #fff; border: 1px solid #F3D9DC; border-radius: 28px; min-width: 0; }
+#servicios-estado.sv-lado { display: flex !important; flex-direction: column; width: 100%; min-width: 0; margin: 0 !important; padding: 22px 24px !important; background: #fff; border: 1px solid #F3D9DC; border-radius: 28px; grid-column: auto !important; }
 #servicios-estado.sv-lado .sv-cab { margin: 0 0 12px; min-height: 32px; }
 #servicios-estado.sv-lado .sv-cab h2 { font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 21px; letter-spacing: 0; text-transform: none; }
 #servicios-estado.sv-lado .sv-lista { display: flex; flex-direction: column; gap: 8px; }
