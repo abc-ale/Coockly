@@ -575,8 +575,9 @@ td .acciones { flex-direction: column; align-items: stretch; min-width: 112px; }
 #servicios-estado.sv-lado .sv-fila.sv-abierta { background: #fff; box-shadow: inset 0 0 0 2px #FF4D82; }
 #servicios-estado.sv-lado .sv-icono { width: 38px; height: 38px; }
 #servicios-estado.sv-lado .sv-icono svg { width: 18px; height: 18px; }
+#servicios-estado.sv-lado .sv-texto { min-width: 0; overflow: hidden; }
 #servicios-estado.sv-lado .sv-texto strong { font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#servicios-estado.sv-lado .sv-texto small { font-size: 12px; white-space: normal; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+#servicios-estado.sv-lado .sv-texto small { display: block; min-width: 0; font-size: 12px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #servicios-estado.sv-lado .sv-der { flex-wrap: nowrap; }
 #servicios-estado.sv-lado .sv-chip { min-width: 96px; text-align: center; }
 #servicios-estado.sv-lado .sv-btn { height: 32px; padding: 0 14px; font-size: 12.5px; }
