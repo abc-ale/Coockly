@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class ControladorSalud {
 
     /** Hasta qué momento (en milisegundos) dura la falla simulada. 0 = sin falla. */
+    //private static final boolean FALLA_POR_CODIGO = false;
     private static final AtomicLong fallaHasta = new AtomicLong(0);
 
     /**
@@ -27,15 +28,14 @@ public class ControladorSalud {
     /** Lo consulta UptimeRobot y Grafana. Normalmente 200; durante la falla simulada 503. */
     @GetMapping("/api/v1/salud/monitor")
     public ResponseEntity<Map<String, String>> monitor() {
+        //if (FALLA_POR_CODIGO || System.currentTimeMillis() < fallaHasta.get()) {
         if (System.currentTimeMillis() < fallaHasta.get()) {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("estado", "falla simulada"));
-        }
-        return ResponseEntity.ok(Map.of("estado", "ok"));
+        }        return ResponseEntity.ok(Map.of("estado", "ok"));
     }
 
     /**
-     * Prende o apaga la falla para la demostración del monitoreo.
-     * Solo el ADMINISTRADOR puede usarlo (la ruta /api/v1/administracion/** ya lo exige).
+     * Prende o apaga la falla para la demostración del monitoreo.Q
      * La falla se apaga sola después de los minutos indicados (entre 1 y 30).
      */
     @PostMapping("/api/v1/administracion/simular-fallo")
